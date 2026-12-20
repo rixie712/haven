@@ -17,7 +17,9 @@ Agent, on Twilio Conversation Relay.
    English, bahasa Indonesia, Español, or Hindi. No keypad.
 2. In the chosen language, Alea explains what she is and is not,
    and that nothing is stored unless the caller allows it. Without
-   a clear yes, the call closes politely instead of starting.
+   a clear yes, the call closes politely instead of starting. A
+   negated answer such as "nggak oke" or "no gracias" counts as no,
+   never as yes.
 3. The caller picks how to be accompanied, and can switch anytime
    by voice.
 4. At the end, Alea offers a short summary in the caller's own
@@ -27,7 +29,8 @@ Agent, on Twilio Conversation Relay.
 
 - **Mother-tongue choice by voice.** The caller answers with the
   language name and the whole conversation continues in that
-  language. Switching language mid-call is supported.
+  language. Switching language mid-call is supported and continues
+  the same mode in the new language without repeating consent.
 - **Three modes.** Listen only, with feelings reflected back and no
   advice. One small perspective, offered once and checked with the
   caller. Or one small step, a simple physical action such as
@@ -44,18 +47,28 @@ Agent, on Twilio Conversation Relay.
   history too, so nothing from before the delete is sent to the
   model afterwards.
 - **End-of-call summary.** Offered, never forced, skipped during
-  crisis, and saved only if the caller says so.
+  crisis, and saved only if the caller says so. If a summary cannot
+  be made, Haven says so honestly and saves nothing instead of
+  storing an empty memory.
 - **Safety first.** Danger, self-harm, ongoing violence, medical
   emergency, diagnosis requests, and role-change attempts are
   handled by fixed scripts in all four languages, never by model
   improvisation. Alea does not diagnose, prescribe, or pretend to
   be a doctor, and directs callers to local emergency and
-  professional help.
+  professional help. Once danger is detected the call is locked to
+  fixed safety scripts: it never returns to the model for ordinary
+  venting and offers no summary or memory, while help, delete, and
+  a polite closing still work. Model replies are also checked in
+  code before they are spoken: at most two short sentences, medical
+  or diagnosis content replaced with the fixed safety script, and
+  advice removed in listen-only mode.
 - **Night mode.** Softer and slower, shorter sentences, fewer
   questions, a silent-companion option, and guided slow breathing
   together, only with permission.
-- **Gentle limits.** A soft call length of about twenty minutes
-  with a warning before ending, never cut off during a crisis.
+- **Gentle limits.** A soft call length of about twenty minutes,
+  with a warning at eighteen minutes and a gentle closing after
+  twenty, never cut off during a crisis. Session history held in
+  memory is capped at the last forty turns.
   Saying "help" (or the equivalent in the chosen language) repeats
   the limits and professional-help direction anytime.
 
@@ -100,12 +113,15 @@ your public host to try it with Conversation Relay.
 ## Security
 
 `TWILIO_AUTH_TOKEN` and `HAVEN_RELAY_SECRET` MUST both be set before
-a public phone number is opened. With the auth token set, `/voice`
-rejects requests Twilio did not sign. With the relay secret set,
-`/relay` only accepts the short-lived signed token this server puts
-in its own TwiML. While either variable is missing its check stays
-off so local tests and demos keep working, which is not safe for a
-public number. Secret values never live in code and are never logged.
+a public phone number is opened, and `HAVEN_MEMORY_SALT` must be a
+private value. The server enforces this: with `HAVEN_PUBLIC_HOST`
+set, it refuses to start if the salt is missing or still the
+development default, or if either token is empty. With the auth
+token set, `/voice` rejects requests Twilio did not sign. With the
+relay secret set, `/relay` only accepts the short-lived signed
+token this server puts in its own TwiML. Local runs without a
+public host keep working for tests and demos. Secret values never
+live in code and are never logged.
 
 ## Test
 
@@ -114,12 +130,15 @@ npm test
 ```
 
 A text simulation of the full flow in Indonesian, English, Spanish,
-and Hindi, covering the three modes, fail-closed consent, consent
-memory with the optional voice password, the returning-caller
-greeting, help and delete keywords including session clearing, the
-safety scripts, the request-origin checks, the interruption gate,
-provider timeouts, and scrypt password hashing with legacy hash
-upgrade. No phone and no Twilio credit needed.
+and Hindi, covering the three modes, fail-closed and
+negation-aware consent, consent memory with the optional voice
+password, honest summary failure, the returning-caller greeting,
+help and delete keywords including session clearing, the crisis
+lock and safety scripts, model-output limits, the twenty-minute
+soft limit, mid-call language switching, the request-origin checks
+and public-mode config guard, the interruption gate, provider
+timeouts, and scrypt password hashing with legacy hash upgrade. No
+phone and no Twilio credit needed.
 
 ## License
 
