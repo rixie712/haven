@@ -37,6 +37,9 @@ const RELAY_SECRET = process.env.HAVEN_RELAY_SECRET || "";
 // whatever state it is in. Both can be shortened for tests.
 const WS_IDLE_MS = Number(process.env.HAVEN_WS_IDLE_MS || 5 * 60 * 1000);
 const WS_MAX_MS = Number(process.env.HAVEN_WS_MAX_MS || 30 * 60 * 1000);
+// Enforce a transport-level ceiling before JSON parsing. Twilio relay
+// messages are small; keep this configurable for protocol changes.
+const WS_MAX_PAYLOAD_BYTES = Number(process.env.HAVEN_WS_MAX_PAYLOAD_BYTES || 16 * 1024);
 
 // Public mode refuses to start half-armed. With a public host set,
 // the memory salt must be private and both origin checks must be
@@ -127,6 +130,10 @@ const server = createServer((req, res) => {
 const wss = new WebSocketServer({
   server,
   path: "/relay",
+  maxPayload: Number.isSafeInteger(WS_MAX_PAYLOAD_BYTES) && WS_MAX_PAYLOAD_BYTES >= 1024
+    ? WS_MAX_PAYLOAD_BYTES
+    : 16 * 1024,
+  perMessageDeflate: false,
   verifyClient: (info, done) => {
     const url = new URL(info.req.url || "/", "http://localhost");
     const sessionId = url.searchParams.get("sid") || "";
@@ -185,19 +192,23 @@ wss.on("connection", (ws: WebSocket, req) => {
 
   ws.on("message", (raw) => {
     armIdleTimer();
-    let msg: any;
+    let msg: unknown;
     try {
       msg = JSON.parse(raw.toString());
     } catch {
       return;
     }
-    if (msg.type === "setup") {
+    if (!msg || typeof msg !== "object" || Array.isArray(msg)) return;
+    const message = msg as Record<string, unknown>;
+    if (message.type === "setup") {
       const opening = session.opening();
       speak(opening.text, opening.lang);
       return;
     }
-    if (msg.type === "prompt") {
-      const text = String(msg.voicePrompt || "").slice(0, 8000);
+    if (message.type === "prompt") {
+      if (typeof message.voicePrompt !== "string") return;
+      const text = message.voicePrompt.trim().slice(0, 8000);
+      if (!text) return;
       const generation = gate.begin();
       activeController?.abort();
       const controller = new AbortController();
@@ -220,7 +231,7 @@ wss.on("connection", (ws: WebSocket, req) => {
       });
       return;
     }
-    if (msg.type === "interrupt") {
+    if (message.type === "interrupt") {
       // Caller talked over Alea. Twilio stops her voice; the gate
       // makes sure a reply still being written for the interrupted
       // utterance is not sent afterwards.
