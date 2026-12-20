@@ -15,7 +15,7 @@
 // before a public phone number is opened. Secret values are never
 // logged or returned.
 
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHmac, timingSafeEqual, randomBytes } from "crypto";
 
 function safeEqual(a: string, b: string): boolean {
   const ba = Buffer.from(a);
@@ -38,31 +38,25 @@ export function validateTwilioSignature(
   return safeEqual(expected, signature);
 }
 
-const RELAY_TOKEN_TTL_MS = 5 * 60 * 1000;
+const RELAY_TOKEN_TTL_MS = 2 * 60 * 1000;
 
-export function makeRelayToken(secret: string, caller: string, now = Date.now()): string {
-  const payload = Buffer.from(
-    JSON.stringify({ exp: now + RELAY_TOKEN_TTL_MS, from: caller })
-  ).toString("base64url");
+// The token contains only an opaque session id, never a phone number.
+export function makeRelayToken(secret: string, sessionId: string, now = Date.now()): string {
+  const payload = Buffer.from(JSON.stringify({ exp: now + RELAY_TOKEN_TTL_MS, sid: sessionId, nonce: randomBytes(16).toString("hex") })).toString("base64url");
   const sig = createHmac("sha256", secret).update(payload).digest("base64url");
   return payload + "." + sig;
 }
 
-export function verifyRelayToken(
-  secret: string,
-  token: string,
-  caller: string,
-  now = Date.now()
-): boolean {
-  if (!secret || !token) return false;
-  const [payload, sig] = token.split(".");
-  if (!payload || !sig) return false;
+export function verifyRelayToken(secret: string, token: string, now = Date.now()): string | null {
+  if (!secret || !token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
   const expected = createHmac("sha256", secret).update(payload).digest("base64url");
-  if (!safeEqual(expected, sig)) return false;
+  if (!safeEqual(expected, sig)) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    return typeof data.exp === "number" && data.exp > now && data.from === caller;
-  } catch {
-    return false;
-  }
+    if (typeof data.exp !== "number" || data.exp <= now || typeof data.sid !== "string" || !/^[a-f0-9-]{36}$/i.test(data.sid) || typeof data.nonce !== "string") return null;
+    return data.sid;
+  } catch { return null; }
 }
