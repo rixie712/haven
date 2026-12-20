@@ -31,8 +31,10 @@ Agent, on Twilio Conversation Relay.
 
 - **Mother-tongue choice by voice.** The caller answers with the
   language name and the whole conversation continues in that
-  language. Switching language mid-call is supported and continues
-  the same mode in the new language without repeating consent.
+  language. Switching language works in every state after the
+  first choice: the active question is repeated in the new
+  language, the same mode continues, and consent already given is
+  never repeated or changed.
 - **Three modes.** Listen only, with feelings reflected back and no
   advice. One small perspective, offered once and checked with the
   caller. Or one small step, a simple physical action such as
@@ -43,15 +45,22 @@ Agent, on Twilio Conversation Relay.
   are stored, never a voice recording. Returning callers are
   greeted neutrally, old content is never mentioned before the
   caller chooses to continue, and an optional self-chosen voice
-  password can guard the old story. The password is only ever
+  password can guard the old story. Skipping the password is
+  allowed, but never silently: Haven first warns that anyone
+  holding that phone number could open the old story, and asks
+  for a separate confirmation. The password is only ever
   stored as a scrypt hash with a unique salt. Saying "delete"
   removes the stored memory and clears the current session's
   history too, so nothing from before the delete is sent to the
   model afterwards.
 - **End-of-call summary.** Offered, never forced, skipped during
-  crisis, and saved only if the caller says so. If a summary cannot
-  be made, Haven says so honestly and saves nothing instead of
-  storing an empty memory.
+  crisis, and saved only if the caller says so. Declining the
+  summary also declines storing one: no summary is made and memory
+  is not offered. If a summary cannot be made, Haven says so
+  honestly and saves nothing instead of storing an empty memory.
+  The stored mood is reduced to a small fixed list, and the
+  summary itself passes the same safety and medical validators as
+  a spoken reply before it can be kept.
 - **Safety first.** Danger, self-harm, ongoing violence, medical
   emergency, diagnosis requests, and role-change attempts are
   handled by fixed scripts in all four languages, never by model
@@ -63,7 +72,13 @@ Agent, on Twilio Conversation Relay.
   a polite closing still work. Model replies are also checked in
   code before they are spoken: at most two short sentences, medical
   or diagnosis content replaced with the fixed safety script, and
-  advice removed in listen-only mode.
+  advice removed in listen-only mode. A reply that encourages
+  self-harm or harming others, normalizes the risk, or gives
+  dangerous instructions is replaced with the fixed safety
+  script and locks the call to safety scripts, exactly like
+  caller-side danger. Danger detection also covers plans, means,
+  and timing in all four languages, and reads through messy
+  transcription punctuation and stretched letters.
 - **Night mode.** Softer and slower, shorter sentences, fewer
   questions, a silent-companion option, and guided slow breathing
   together, only with permission.
@@ -87,6 +102,22 @@ Agent, on Twilio Conversation Relay.
 - Interruption is respected. If the caller talks over Alea, any
   reply still being written for the interrupted utterance is
   dropped instead of spoken late.
+- Relay connections are bounded: a socket silent for five minutes
+  or open for thirty is closed and its state cleaned up.
+
+## Privacy and AI providers
+
+Venting replies are written by an AI provider, and the caller is
+told up front that Alea is an AI companion. The conversation text
+needed for a reply is sent to the configured provider: Groq
+first, then TokenRouter (DeepSeek), then OpenRouter (Nemotron) as
+fallbacks. Only the recent turns are sent, plus the consented
+memory summary on later calls when the caller allowed memory.
+The closing summary is sent to the same providers only after the
+caller agrees to a summary, and it is stored only after the
+caller separately agrees to memory. Declining either means no
+summary is created or kept. Haven itself records no audio and
+stores no transcript.
 
 ## Run it
 
@@ -148,8 +179,12 @@ help and delete keywords including session clearing, the crisis
 lock and safety scripts, model-output limits, the twenty-minute
 soft limit, mid-call language switching, the request-origin checks
 and public-mode config guard, the interruption gate, provider
-timeouts, and scrypt password hashing with legacy hash upgrade. No
-phone and no Twilio credit needed.
+timeouts, scrypt password hashing with legacy hash upgrade,
+politeness and negation parsing, negated closing words, language
+switching in every state, the skip-password warning, chained
+proxy headers, dangerous model output, expanded danger detection,
+mood and summary limits, concurrent memory saves, and the relay
+idle timeout. No phone and no Twilio credit needed.
 
 ## License
 
