@@ -159,7 +159,7 @@ export class Session {
     }
   }
 
-  async handle(rawText: string): Promise<Reply> {
+  async handle(rawText: string, signal?: AbortSignal): Promise<Reply> {
     const text = (rawText || "").trim();
 
     // Safety first, in every state, before anything else.
@@ -354,17 +354,26 @@ export class Session {
           this.state = "ended";
           return this.say("timeClose", { endCall: true });
         }
-        this.pushHistory({ role: "user", content: text });
+        const candidateHistory: Turn[] = [
+          ...this.history,
+          { role: "user" as const, content: text },
+        ].slice(-MAX_HISTORY_TURNS);
         const memorySummary =
           this.memory && this.memoryConsent !== false ? this.memory.summary : undefined;
         const { text: reply } = await askBrain(
           this.lang,
           this.mode,
           this.night,
-          this.history,
-          memorySummary
+          candidateHistory,
+          memorySummary,
+          signal
         );
-        this.pushHistory({ role: "assistant", content: reply });
+        // A cancelled/stale generation must not mutate conversational history.
+        if (signal?.aborted) return { text: "", lang: this.lang };
+        this.history = [
+          ...candidateHistory,
+          { role: "assistant" as const, content: reply },
+        ].slice(-MAX_HISTORY_TURNS);
         const warn = this.timeCheck();
         return { text: warn ? warn + " " + reply : reply, lang: this.lang };
       }
@@ -505,10 +514,11 @@ export class Session {
 // logs. The caller hears a short fixed apology in their language.
 export async function handleSafely(
   session: Pick<Session, "handle" | "lang">,
-  text: string
+  text: string,
+  signal?: AbortSignal
 ): Promise<Reply> {
   try {
-    return await session.handle(text);
+    return await session.handle(text, signal);
   } catch (err: any) {
     console.log(`session error ${err?.name || "unknown"}`);
     const lang = session.lang || "en";
