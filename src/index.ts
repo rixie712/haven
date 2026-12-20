@@ -25,7 +25,7 @@ import { validateTwilioSignature, makeRelayToken, verifyRelayToken, firstForward
 import { ReplyGate } from "./generation";
 import { publicConfigErrors } from "./config";
 
-const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 35111);
+const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 8080);
 const PUBLIC_HOST = process.env.HAVEN_PUBLIC_HOST || "";
 // Origin checks. Both stay off while unset so local tests and demos
 // keep working. In public mode the config guard below refuses to
