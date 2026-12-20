@@ -23,7 +23,9 @@ Agent, on Twilio Conversation Relay.
 3. The caller picks how to be accompanied, and can switch anytime
    by voice.
 4. At the end, Alea offers a short summary in the caller's own
-   words and gently asks whether professional help is wanted.
+   words and gently asks whether professional help is wanted. A yes
+   receives the professional-help direction before closing, and an
+   unsure answer is met gently without pressure to decide.
 
 ## Features
 
