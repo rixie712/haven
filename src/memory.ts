@@ -4,7 +4,18 @@
 // is written. "Hapus" deletes the row immediately.
 
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "crypto";
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "fs";
+import {
+  existsSync,
+  readFileSync,
+  mkdirSync,
+  renameSync,
+  unlinkSync,
+  openSync,
+  writeSync,
+  fsyncSync,
+  closeSync,
+  chmodSync,
+} from "fs";
 import { dirname } from "path";
 import type { Lang } from "./scripts";
 
@@ -87,17 +98,57 @@ export function verifyPassword(password: string, stored: string): boolean {
 }
 
 function load(): MemoryRow[] {
+  if (!existsSync(FILE)) return [];
   try {
-    if (!existsSync(FILE)) return [];
-    return JSON.parse(readFileSync(FILE, "utf8")) as MemoryRow[];
+    const parsed = JSON.parse(readFileSync(FILE, "utf8")) as unknown;
+    if (!Array.isArray(parsed)) throw new Error("memory file is not a list");
+    return parsed as MemoryRow[];
   } catch {
+    // A corrupt memory file must never be silently overwritten with
+    // an empty list: that would erase every consented memory without
+    // a trace. Move it aside with a timestamped name first, then
+    // start from empty. The contents are never logged.
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const backup = `${FILE}.corrupt-${stamp}-${randomBytes(3).toString("hex")}`;
+    try {
+      renameSync(FILE, backup);
+      try {
+        chmodSync(backup, 0o600);
+      } catch {}
+    } catch {
+      // If the corrupt file cannot be moved aside, refuse to proceed
+      // rather than risk overwriting it on the next save.
+      throw new Error("memory file is corrupt and could not be backed up");
+    }
     return [];
   }
 }
 
 function save(rows: MemoryRow[]): void {
   mkdirSync(dirname(FILE), { recursive: true });
-  writeFileSync(FILE, JSON.stringify(rows, null, 2), { mode: 0o600 });
+  // Write to a temporary file in the same folder, flush it, then
+  // rename over the destination. Rename within one folder is
+  // atomic, so a crash mid-write can never leave a half-written
+  // memory file behind.
+  const tmp = `${FILE}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
+  const fd = openSync(tmp, "w", 0o600);
+  try {
+    writeSync(fd, JSON.stringify(rows, null, 2));
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  try {
+    renameSync(tmp, FILE);
+    try {
+      chmodSync(FILE, 0o600);
+    } catch {}
+  } catch (err) {
+    try {
+      unlinkSync(tmp);
+    } catch {}
+    throw err;
+  }
 }
 
 export function findMemory(phone: string): MemoryRow | null {
