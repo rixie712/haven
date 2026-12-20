@@ -11,6 +11,8 @@ import {
   deleteMemory,
   hashNumber,
   hashPassword,
+  verifyPassword,
+  isLegacyPasswordHash,
   type MemoryRow,
 } from "./memory";
 
@@ -127,8 +129,15 @@ export class Session {
 
     if (isDeleteKeyword(text) && this.state !== "language") {
       if (this.callerNumber) deleteMemory(this.callerNumber);
+      // Delete means delete: stored memory, the loaded copy, this
+      // session's whole conversation history, any pending summary and
+      // any password waiting to be saved. Nothing from before the
+      // delete may be sent to the model on later turns.
       this.memory = null;
       this.memoryConsent = false;
+      this.history = [];
+      this.pendingSummary = null;
+      this.passwordSet = undefined;
       return this.say("deleted");
     }
 
@@ -204,7 +213,20 @@ export class Session {
         return this.say("consent");
       }
       case "password": {
-        if (this.memory?.passwordHash === hashPassword(text)) {
+        if (this.memory?.passwordHash && verifyPassword(text, this.memory.passwordHash)) {
+          // Upgrade an old-format hash to scrypt now that the caller
+          // proved the password, keeping the rest of the row intact.
+          if (isLegacyPasswordHash(this.memory.passwordHash) && this.callerNumber) {
+            const upgraded = hashPassword(text);
+            saveMemory({
+              numberHash: hashNumber(this.callerNumber),
+              lang: this.memory.lang,
+              summary: this.memory.summary,
+              mood: this.memory.mood,
+              passwordHash: upgraded,
+            });
+            this.memory = { ...this.memory, passwordHash: upgraded };
+          }
           this.state = "consent";
           return this.say("consent");
         }
