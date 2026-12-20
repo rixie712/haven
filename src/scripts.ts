@@ -33,7 +33,7 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
     passwordWrong:
       "That does not match, so I will not open the old story. We can start fresh instead.",
     passwordOffer:
-      "If you like, say a short voice password now, so only you can open this story next time. Or say skip.",
+      "If you like, say a short voice password now, so this password will be needed to open this story next time. Or say skip.",
     passwordSet: "Done, your voice password is saved safely.",
     passwordSkipped: "Alright, no voice password.",
     passwordSkipWarning:
@@ -101,14 +101,14 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
     passwordWrong:
       "Nggak cocok, jadi cerita lamanya nggak saya buka. Kita mulai baru saja ya.",
     passwordOffer:
-      "Kalau mau, sebutkan kata sandi suara pendek sekarang, biar cuma kamu yang bisa membuka cerita ini nanti. Atau bilang lewati.",
+      "Kalau mau, sebutkan kata sandi suara pendek sekarang, nanti kata sandi ini diperlukan untuk membuka cerita ini. Atau bilang lewati.",
     passwordSet: "Sudah, kata sandi suaramu tersimpan aman.",
     passwordSkipped: "Oke, tanpa kata sandi suara.",
     passwordSkipWarning:
       "Satu peringatan dulu ya. Tanpa kata sandi suara, siapa pun yang memegang nomor telepon ini bisa membuka cerita lama nanti. Lanjut tanpa kata sandi?",
     summaryRetry: "Maaf, tadi kurang jelas. Mau saya rangkum sedikit perasaanmu malam ini?",
     memoryAsk:
-      "Ceritamu malam ini mau saya ingat buat besok, atau malam ini saja bebas dan nggak disimpan?",
+      "Mau saya simpan ringkasan cerita malam ini untuk percakapan berikutnya, atau tidak disimpan?",
     memoryYes: "Oke, yang saya simpan cuma ringkasan pendek dan suasana hatimu.",
     memoryNo: "Oke, malam ini nggak ada yang disimpan.",
     help:
@@ -169,12 +169,12 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
     passwordWrong:
       "No coincide, así que no abriré la historia anterior. Podemos empezar de nuevo.",
     passwordOffer:
-      "Si quieres, di ahora una contraseña de voz corta, para que solo tú puedas abrir esta historia la próxima vez. O di omitir.",
+      "Si quieres, di ahora una contraseña de voz corta, la próxima vez necesitarás esta contraseña para abrir esta historia. O di omitir.",
     passwordSet: "Listo, tu contraseña de voz está guardada de forma segura.",
     passwordSkipped: "Está bien, sin contraseña de voz.",
     passwordSkipWarning:
       "Una advertencia primero. Sin contraseña de voz, cualquiera que tenga este número de teléfono podría abrir la historia anterior la próxima vez. ¿Continuar sin contraseña?",
-    summaryRetry: "Perdón, no lo entendí bien. ¿Quieres un resumen corto de cómo se sintió esta noche?",
+    summaryRetry: "Perdón, no lo entendí bien. ¿Quieres un resumen breve de cómo te has sentido esta noche?",
     memoryAsk:
       "¿Quieres que recuerde lo de esta noche para la próxima vez, o prefieres que esta noche quede solo entre nosotros y se olvide?",
     memoryYes: "Está bien, guardaré solo un resumen corto y tu estado de ánimo.",
@@ -189,7 +189,7 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
       "No puedo cambiar de papel, soy Alea, tu compañera que escucha. Pero sigo aquí contigo.",
     deleted: "Listo. Todo lo que recordaba de ti está borrado.",
     summaryAsk:
-      "Antes de terminar, ¿quieres un resumen corto de cómo se sintió esta noche?",
+      "Antes de terminar, ¿quieres un resumen breve de cómo te has sentido esta noche?",
     professionalAsk:
       "Una pregunta suave. ¿Sientes que podrías necesitar ayuda profesional después de esta noche? Sin ninguna presión.",
     professionalUnsure: "Está bien si no estás seguro. No tienes que decidirlo esta noche; puedes hablar con un profesional cuando te sientas preparado.",
@@ -225,7 +225,7 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
     consentNo:
       "Koi baat nahi. Jab bhi baat karne ka man ho, aap phir phone kar sakte hain. Apna khayal rakhiye.",
     modeAsk:
-      "Kya aap chahte hain main sirf sunoon, ya thoda nazariya bhi madad karega?",
+      "Kya aap chahte hain ki main sirf aapki baat sunoon, ya use ek alag nazariye se dekhne mein bhi madad karoon?",
     modeListen: "Theek hai, main sirf sunoongi. Aaram se bataiye.",
     modePerspective:
       "Theek hai. Bataiye kya hua, main ek chhota sa nazariya saajha karoongi.",
@@ -237,14 +237,14 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
     passwordWrong:
       "Yeh match nahi hua, isliye main purani baat nahi kholoongi. Hum nayi shuruaat kar sakte hain.",
     passwordOffer:
-      "Agar aap chahein, to ab ek chhota voice password boliye, taaki agli baar sirf aap hi yeh baat khol sakein. Ya chhodiye keh dijiye.",
+      "Agar aap chahein, to ab ek chhota voice password boliye, agli baar yeh baat kholne ke liye is password ki zaroorat hogi. Ya chhodiye keh dijiye.",
     passwordSet: "Ho gaya, aapka voice password surakshit save ho gaya.",
     passwordSkipped: "Theek hai, bina voice password ke.",
     passwordSkipWarning:
       "Pehle ek chetaavni. Bina voice password ke, jiske paas bhi yeh phone number hoga woh agli baar purani baat khol sakta hai. Kya bina password ke aage badhein?",
     summaryRetry: "Maaf kijiye, samajh nahi aaya. Kya aap chahte hain main aaj raat ke ehsaas ka chhota sa summary doon?",
     memoryAsk:
-      "Kya aap chahte hain main aaj raat ki baat agli baar ke liye yaad rakhoon, ya aaj raat sirf hum dono ke beech rahe aur bhool jaayein?",
+      "Kya aap chahte hain main aaj raat ki baat agli baar ke liye yaad rakhoon, ya ise save na karoon?",
     memoryYes: "Theek hai, main sirf chhota sa summary aur aapka mood rakhoongi.",
     memoryNo: "Theek hai, aaj raat kuch bhi save nahi hoga.",
     help:
@@ -262,7 +262,7 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
       "Ek halka sa sawaal. Kya aapko lagta hai aaj raat ke baad peshevar madad ki zaroorat ho sakti hai? Koi dabaav nahi hai.",
     professionalUnsure: "Koi baat nahi agar aap abhi nishchit nahi hain. Aaj raat faisla zaroori nahi; jab taiyar hon, kisi peshevar se baat kar sakte hain.",
     closing:
-      "Aaj raat apni baat par bharosa karne ke liye shukriya. Apna khayal rakhiye. Jab bhi sune jaane ki jagah chahiye, Haven ko phir phone kijiye.",
+      "Mujh par bharosa karke aaj raat apni baat batane ke liye shukriya. Apna khayal rakhiye. Jab bhi sune jaane ki jagah chahiye, Haven ko phir phone kijiye.",
     timeWarn:
       "Hum kaafi der se baat kar rahe hain. Aane wale kuch minute mein hum dheere-dheere samaapt karte hain.",
     nightOn:
@@ -279,7 +279,7 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
     summaryFailed:
       "Maaf kijiye, abhi summary nahi ban paya, isliye aaj raat kuch bhi save nahi hoga.",
     timeClose:
-      "Hum lagbhag bees minute baat kar chuke hain, isliye aaj raat yahin aaram karte hain. Apni baat par bharosa karne ke liye shukriya. Apna khayal rakhiye.",
+      "Hum lagbhag bees minute baat kar chuke hain, isliye aaj raat yahin aaram karte hain. Mujh par bharosa karke apni baat batane ke liye shukriya. Apna khayal rakhiye.",
     errorApology:
       "Maaf kijiye, meri taraf se kuch gadbad ho gayi. Main yahin aapke saath hoon.",
     languageSwitched: "Theek hai, hum Hindi mein aage badhte hain.",
