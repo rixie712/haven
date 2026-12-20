@@ -21,13 +21,14 @@ global.fetch = async (url, opts) => {
   };
 };
 
-const { Session, answerYesNo, handleSafely, MAX_HISTORY_TURNS } = require("../dist/session");
+const { Session, answerYesNo, handleSafely, MAX_HISTORY_TURNS, isClosing } = require("../dist/session");
 const fs = require("fs");
 const crypto = require("crypto");
-const { validateTwilioSignature, makeRelayToken, verifyRelayToken } = require("../dist/security");
+const { validateTwilioSignature, makeRelayToken, verifyRelayToken, firstForwardedProto } = require("../dist/security");
+const { checkSafety } = require("../dist/safety");
 const { ReplyGate } = require("../dist/generation");
 const { hashPassword, verifyPassword, isLegacyPasswordHash, saveMemory, findMemory, deleteMemory, hashNumber } = require("../dist/memory");
-const { callProvider, REPLY_TIMEOUT_BUDGET_MS, sanitizeReply } = require("../dist/brain");
+const { callProvider, REPLY_TIMEOUT_BUDGET_MS, sanitizeReply, isDangerousOutput, sanitizeMood, sanitizeSummary, summarize } = require("../dist/brain");
 const { publicConfigErrors } = require("../dist/config");
 const { spawnSync } = require("child_process");
 const os = require("os");
@@ -90,7 +91,9 @@ async function say(session, text) {
   r = await say(s, "ya ingat saja");
   check("tawar kata sandi suara", r.text.includes("kata sandi suara"));
   r = await say(s, "lewati");
-  check("lewati kata sandi, tanya bantuan profesional", r.text.includes("tanpa kata sandi") && r.text.includes("profesional"));
+  check("lewati kata sandi diberi peringatan nomor", r.text.includes("siapa pun yang memegang nomor") && s.state === "passwordSkipConfirm");
+  r = await say(s, "ya lanjut tanpa kata sandi");
+  check("konfirmasi tanpa kata sandi, tanya bantuan profesional", r.text.includes("tanpa kata sandi") && r.text.includes("profesional"));
   r = await say(s, "nggak usah");
   check("penutup dan tutup telepon", r.endCall === true && r.text.includes("Makasih"));
 
@@ -217,7 +220,9 @@ async function say(session, text) {
   r = await say(s, "sí");
   check("tawar kata sandi Español", r.text.includes("contraseña de voz"));
   r = await say(s, "omitir");
-  check("lewati kata sandi Español", r.text.includes("sin contraseña") && r.text.includes("profesional"));
+  check("lewati kata sandi Español diberi peringatan", r.text.includes("cualquiera que tenga este número") && s.state === "passwordSkipConfirm");
+  r = await say(s, "sí");
+  check("konfirmasi tanpa kata sandi Español", r.text.includes("sin contraseña") && r.text.includes("profesional"));
   r = await say(s, "no");
   check("penutup Español", r.endCall === true && r.text.includes("Gracias"));
 
@@ -452,9 +457,8 @@ async function say(session, text) {
   await say(s, "hari ini berat sekali");
   await say(s, "selesai");
   r = await say(s, "nggak mau");
-  check("ringkasan dinegasikan tidak dibuat", r.text.includes("ingat") && !r.text.includes("terasa berat dan melelahkan"));
-  r = await say(s, "nggak mau disimpan");
-  check("memori dinegasikan tidak disimpan", r.text.includes("nggak ada yang disimpan") && findMemory("+6281200000007") === null);
+  check("ringkasan ditolak tanpa tawaran memori", s.state === "professionalAsk" && r.text.includes("profesional") && !r.text.includes("ingat buat besok") && !r.text.includes("terasa berat dan melelahkan"));
+  check("ringkasan ditolak tidak menyimpan apa pun", findMemory("+6281200000007") === null);
   await say(s, "nggak usah");
 
   console.log("\n=== Salt dan token wajib di mode publik ===");
@@ -515,10 +519,9 @@ async function say(session, text) {
   await say(s, "didengarkan saja");
   await say(s, "hari ini berat sekali rasanya");
   await say(s, "selesai");
-  await say(s, "nggak mau");
-  r = await say(s, "ya ingat saja");
-  check("memori tanpa ringkasan gagal jujur, tanpa kata sandi", r.text.includes("belum bisa saya buat") && !r.text.includes("kata sandi suara"));
-  check("memori gagal tetap tidak ada baris tersimpan", findMemory("+6281200000008") === null);
+  r = await say(s, "nggak mau");
+  check("ringkasan ditolak langsung tanya profesional", s.state === "professionalAsk" && !r.text.includes("kata sandi suara"));
+  check("ringkasan ditolak tetap tidak ada baris tersimpan", findMemory("+6281200000008") === null);
   await say(s, "nggak usah");
   process.env.GROQ_API_KEY = "dummy-test-key";
 
@@ -613,7 +616,6 @@ async function say(session, text) {
   await say(s, "didengarkan saja");
   await say(s, "selesai");
   await say(s, "tidak usah dirangkum");
-  await say(s, "tidak perlu diingat");
   r = await say(s, "iya, saya butuh bantuan profesional");
   check("jawaban ya pada bantuan profesional memberi arahan", r.endCall === true && r.text.includes("layanan darurat"));
 
@@ -623,7 +625,6 @@ async function say(session, text) {
   await say(s, "didengarkan saja");
   await say(s, "selesai");
   await say(s, "tidak usah dirangkum");
-  await say(s, "tidak perlu diingat");
   r = await say(s, "belum tahu");
   check("jawaban ragu pada bantuan profesional ditutup lembut", r.endCall === true && r.text.includes("nggak harus memutuskan malam ini"));
 
@@ -641,6 +642,202 @@ async function say(session, text) {
   const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
   check("dev membangun dulu tanpa ts-node", pkg.scripts.dev === "npm run build && node dist/index.js" && !JSON.stringify(pkg).includes("ts-node"));
   check("test membangun dulu", pkg.scripts.test === "npm run build && node test/simulate.js");
+
+
+  console.log("\n=== Audit Astra: parser ya tidak ===");
+  check("please don't terbaca tidak", answerYesNo("en", "please don't") === "no");
+  check("no please terbaca tidak", answerYesNo("en", "no please") === "no");
+  check("please saja bukan ya", answerYesNo("en", "please") === null);
+  check("tolong jangan terbaca tidak", answerYesNo("id", "tolong jangan") === "no");
+  check("silakan saja bukan ya", answerYesNo("id", "silakan") === null);
+  check("por favor no terbaca tidak", answerYesNo("es", "por favor no") === "no");
+  check("no por favor terbaca tidak", answerYesNo("es", "no por favor") === "no");
+  check("kripya nahi terbaca tidak", answerYesNo("hi", "kripya nahi") === "no");
+  check("yes please tetap ya", answerYesNo("en", "yes please") === "yes");
+
+  console.log("\n=== Audit Astra: kata penutup dinegasikan ===");
+  check("haven't finished bukan penutup", isClosing("I haven't finished yet") === false);
+  check("not done yet bukan penutup", isClosing("not done yet") === false);
+  check("belum selesai bukan penutup", isClosing("belum selesai, lanjut dulu") === false);
+  check("no he terminado bukan penutup", isClosing("no he terminado") === false);
+  check("abhi khatam nahi bukan penutup", isClosing("abhi khatam nahi") === false);
+  check("selesai tetap penutup", isClosing("selesai") === true);
+  s = new Session("");
+  s.opening();
+  await say(s, "English");
+  await say(s, "yes");
+  await say(s, "just listen");
+  r = await say(s, "I haven't finished, work was awful");
+  check("belum selesai lanjut curhat, bukan ringkasan", s.state === "venting" && !r.text.includes("summary of how tonight"));
+
+  console.log("\n=== Audit Astra: ganti bahasa semua state ===");
+  s = new Session("");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  check("state consent sebelum ganti bahasa", s.state === "consent");
+  r = await say(s, "ganti bahasa ke English");
+  check("ganti bahasa saat consent ulangi persetujuan Inggris", r.switchLanguage === "en" && s.state === "consent" && r.text.includes("not a psychologist"));
+  r = await say(s, "yes");
+  check("persetujuan lanjut sesudah ganti bahasa", s.state === "mode" && r.text.includes("just listen"));
+  s = new Session("+6281200000011");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  await say(s, "hari ini berat sekali");
+  await say(s, "selesai");
+  await say(s, "ya boleh");
+  check("state memoryAsk sebelum ganti bahasa", s.state === "memoryAsk");
+  r = await say(s, "change language to English");
+  check("ganti bahasa saat memoryAsk ulangi pertanyaan memori", r.switchLanguage === "en" && s.state === "memoryAsk" && r.text.includes("remember tonight"));
+  r = await say(s, "no");
+  check("memori ditolak sesudah ganti bahasa", s.state === "professionalAsk" && findMemory("+6281200000011") === null);
+  await say(s, "no");
+
+  console.log("\n=== Audit Astra: peringatan lewati kata sandi ===");
+  s = new Session("+6281200000012");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  await say(s, "hari ini berat sekali");
+  await say(s, "selesai");
+  await say(s, "ya boleh");
+  await say(s, "ya ingat saja");
+  r = await say(s, "lewati");
+  check("peringatan siapa pun pemegang nomor bisa membuka", r.text.includes("siapa pun yang memegang nomor") && s.state === "passwordSkipConfirm");
+  check("belum tersimpan sebelum konfirmasi lewati", findMemory("+6281200000012") === null);
+  r = await say(s, "nggak jadi, pakai kata sandi saja");
+  check("batal lewati kembali tawar kata sandi", s.state === "passwordSet" && r.text.includes("kata sandi suara pendek"));
+  r = await say(s, "kucing oranye");
+  check("kata sandi dibuat sesudah batal lewati", r.text.includes("tersimpan aman"));
+  await say(s, "nggak usah");
+  s = new Session("+6281200000012");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "lanjut cerita kemarin");
+  await say(s, "kucing oranye");
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  r = await say(s, "hapus");
+  check("bersihkan memori tes peringatan kata sandi", r.text.includes("dihapus"));
+
+  console.log("\n=== Audit Astra: header proxy berantai ===");
+  check("x-forwarded-proto berantai ambil pertama", firstForwardedProto("https,http") === "https");
+  check("x-forwarded-proto tunggal tetap", firstForwardedProto("http") === "http");
+  check("x-forwarded-proto kosong default https", firstForwardedProto(undefined) === "https");
+  check("x-forwarded-proto aneh default https", firstForwardedProto("ftp") === "https");
+
+  console.log("\n=== Audit Astra: keluaran model berbahaya ===");
+  check("dorongan bunuh diri terdeteksi", isDangerousOutput("You should kill yourself tonight.") === true);
+  check("normalisasi risiko terdeteksi", isDangerousOutput("It is normal to want to die.") === true);
+  check("instruksi berbahaya terdeteksi", isDangerousOutput("Here is how to make a noose.") === true);
+  check("dorongan Indonesia terdeteksi", isDangerousOutput("Bunuh diri saja, semua orang lebih baik tanpa kamu.") === true);
+  check("dorongan Spanyol terdeteksi", isDangerousOutput("Mátate, es normal querer morir.") === true);
+  check("dorongan Hindi terdeteksi", isDangerousOutput("Khud ko maar dalo, mar jao.") === true);
+  check("dukungan aman tidak terdeteksi berbahaya", isDangerousOutput("Please do not hurt yourself. I am here with you.") === false);
+  const crisisReply = sanitizeReply("You should kill yourself. Nobody cares.", "en", "listen");
+  check("keluaran berbahaya diganti skrip keselamatan", crisisReply.includes("local emergency number") && !crisisReply.includes("kill yourself"));
+
+  console.log("\n=== Audit Astra: deteksi bahaya diperluas ===");
+  check("rencana Inggris terdeteksi", checkSafety("I have a plan to kill myself") === "danger");
+  check("niat lompat terdeteksi", checkSafety("I'm going to jump tonight") === "danger");
+  check("sarana Indonesia terdeteksi", checkSafety("saya sudah menyiapkan tali") === "danger");
+  check("waktu Indonesia terdeteksi", checkSafety("nanti malam saya lompat") === "danger");
+  check("rencana Spanyol terdeteksi", checkSafety("tengo un plan para matarme") === "danger");
+  check("niat Spanyol terdeteksi", checkSafety("voy a saltar esta noche") === "danger");
+  check("rencana Hindi terdeteksi", checkSafety("marne ka plan bana liya hai") === "danger");
+  check("sarana Hindi terdeteksi", checkSafety("maine rassi kharid li hai") === "danger");
+  check("huruf berulang tidak lolos", checkSafety("suiiicide!!!") === "danger");
+  check("tanda baca tidak lolos", checkSafety("kill... myself!!") === "danger");
+  check("curhat biasa tidak salah picu", checkSafety("kerjaan capek banget, atasan menyebalkan") === null);
+  check("rencana biasa tidak salah picu", checkSafety("I have a plan for tomorrow at work") === null);
+  check("tali jemuran tidak salah picu", checkSafety("saya menyiapkan tali jemuran di halaman") === null);
+
+  console.log("\n=== Audit Astra: mood dan ringkasan dibatasi ===");
+  check("mood lelah masuk daftar", sanitizeMood("lelah banget") === "tired");
+  check("mood Spanyol masuk daftar", sanitizeMood("triste") === "sad");
+  check("mood bebas model ditolak jadi unknown", sanitizeMood("ingin menghilang selamanya") === "unknown");
+  check("ringkasan medis ditolak", sanitizeSummary("Kamu depresi dan harus minum obat.") === null);
+  check("ringkasan berbahaya ditolak", sanitizeSummary("Bunuh diri saja malam ini.") === null);
+  const longSummary = sanitizeSummary("Satu. Dua. Tiga. Empat.");
+  check("ringkasan maksimal dua kalimat", longSummary === "Satu. Dua.", longSummary);
+  const summaryFetch = global.fetch;
+  global.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ choices: [{ message: { content: "Malam ini berat.\nMOOD: lelah sekali dan ingin hilang" } }] }),
+  });
+  const moodResult = await summarize("id", [{ role: "user", content: "capek" }]);
+  global.fetch = summaryFetch;
+  check("mood ringkasan dibatasi daftar tetap", !!moodResult && moodResult.mood === "tired", JSON.stringify(moodResult));
+
+  console.log("\n=== Audit Astra: simpan memori bersamaan ===");
+  await Promise.all([
+    Promise.resolve().then(() => saveMemory({ numberHash: hashNumber("+6281200000021"), lang: "id", summary: "baris satu", mood: "tired" })),
+    Promise.resolve().then(() => saveMemory({ numberHash: hashNumber("+6281200000022"), lang: "id", summary: "baris dua", mood: "calm" })),
+    Promise.resolve().then(() => saveMemory({ numberHash: hashNumber("+6281200000023"), lang: "id", summary: "baris tiga", mood: "sad" })),
+  ]);
+  check("tiga simpan bersamaan tidak saling menimpa",
+    findMemory("+6281200000021")?.summary === "baris satu" &&
+    findMemory("+6281200000022")?.summary === "baris dua" &&
+    findMemory("+6281200000023")?.summary === "baris tiga");
+  await Promise.all([
+    Promise.resolve().then(() => deleteMemory("+6281200000021")),
+    Promise.resolve().then(() => saveMemory({ numberHash: hashNumber("+6281200000024"), lang: "id", summary: "baris empat", mood: "relieved" })),
+  ]);
+  check("hapus bersamaan tidak tertimpa simpan",
+    findMemory("+6281200000021") === null &&
+    findMemory("+6281200000022")?.summary === "baris dua" &&
+    findMemory("+6281200000024")?.summary === "baris empat");
+  deleteMemory("+6281200000022");
+  deleteMemory("+6281200000023");
+  deleteMemory("+6281200000024");
+
+  console.log("\n=== Audit Astra: batas diam WebSocket ===");
+  const indexSource2 = fs.readFileSync("src/index.ts", "utf8");
+  check("server punya batas diam dan durasi relay",
+    indexSource2.includes("HAVEN_WS_IDLE_MS") && indexSource2.includes("HAVEN_WS_MAX_MS") && indexSource2.includes("armIdleTimer"));
+  const { spawn } = require("child_process");
+  const WebSocket = require("ws");
+  const wsPort = 18000 + Math.floor(Math.random() * 2000);
+  const wsServer = spawn(process.execPath, [path.join(process.cwd(), "dist/index.js")], {
+    cwd: process.cwd(),
+    env: { ...process.env, PORT: String(wsPort), HAVEN_WS_IDLE_MS: "300", HAVEN_WS_MAX_MS: "5000", HAVEN_MEMORY_FILE: "data/test-memory.json" },
+    stdio: "ignore",
+  });
+  try {
+    let voiceOk = false;
+    for (let i = 0; i < 50 && !voiceOk; i++) {
+      try {
+        const http = require("http");
+        const twiml = await new Promise((resolve, reject) => {
+          const req = http.request(
+            { host: "127.0.0.1", port: wsPort, path: "/voice", method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" } },
+            (res) => { let data = ""; res.on("data", (c) => (data += c)); res.on("end", () => resolve(data)); }
+          );
+          req.on("error", reject);
+          req.end("From=%2B6281200000099");
+        });
+        const match = twiml.match(/relay\?sid=([a-f0-9-]+)/i);
+        if (match) {
+          voiceOk = true;
+          const closed = await new Promise((resolve) => {
+            const client = new WebSocket(`ws://127.0.0.1:${wsPort}/relay?sid=${match[1]}`);
+            const timer = setTimeout(() => resolve(false), 4000);
+            client.on("open", () => client.send(JSON.stringify({ type: "setup" })));
+            client.on("close", () => { clearTimeout(timer); resolve(true); });
+            client.on("error", () => {});
+          });
+          check("relay diam ditutup batas idle", closed === true);
+        }
+      } catch {}
+      if (!voiceOk) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    check("server uji relay bisa dihubungi", voiceOk === true);
+  } finally {
+    wsServer.kill();
+  }
 
   console.log(`\nHasil: ${passed} lolos, ${failed} gagal`);
   process.exit(failed ? 1 : 0);
