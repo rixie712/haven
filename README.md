@@ -1,69 +1,16 @@
-# Haven
+# Haven, a place to be heard
 
-**A place to be heard.**
+Multilingual phone companion for venting in your mother tongue.
+Built for the Twilio Voice AI Hackathon, Track 1, The Voice AI Agent.
 
-Haven is a multilingual phone companion for people who need to vent
-in the language that feels like home. You call, you choose your
-language by voice, and Alea, the AI companion, listens. She is not
-a psychologist and says so up front. Her job is to accompany and
-listen, not to diagnose or treat.
+Callers choose their language by voice, English, bahasa Indonesia,
+Español, or Hindi. Alea, the AI companion, listens in one of three
+modes: listen only, one small perspective, or one small step.
+Memory is stored only with consent, as a short summary and mood,
+never as a recording. Safety wording is fixed script, never model
+improvisation. Alea is not a psychologist and says so up front.
 
-Built for the Twilio Voice AI Hackathon, Track 1, The Voice AI
-Agent, on Twilio Conversation Relay.
-
-## How a call flows
-
-1. Haven answers in English and offers the language menu by voice:
-   English, bahasa Indonesia, Español, or Hindi. No keypad.
-2. In the chosen language, Alea explains what she is and is not,
-   and that nothing is stored unless the caller allows it.
-3. The caller picks how to be accompanied, and can switch anytime
-   by voice.
-4. At the end, Alea offers a short summary in the caller's own
-   words and gently asks whether professional help is wanted.
-
-## Features
-
-- **Mother-tongue choice by voice.** The caller answers with the
-  language name and the whole conversation continues in that
-  language. Switching language mid-call is supported.
-- **Three modes.** Listen only, with feelings reflected back and no
-  advice. One small perspective, offered once and checked with the
-  caller. Or one small step, a simple physical action such as
-  drinking water or washing your face. Unclear answers default to
-  listen only.
-- **Memory only with consent.** Nothing is recorded or remembered
-  by default. With explicit consent, only a short summary and mood
-  are stored, never a voice recording. Returning callers are
-  greeted neutrally, old content is never mentioned before the
-  caller chooses to continue, and an optional self-chosen voice
-  password can guard the old story. Saying "delete" removes it.
-- **End-of-call summary.** Offered, never forced, skipped during
-  crisis, and saved only if the caller says so.
-- **Safety first.** Danger, self-harm, ongoing violence, medical
-  emergency, diagnosis requests, and role-change attempts are
-  handled by fixed scripts in all four languages, never by model
-  improvisation. Alea does not diagnose, prescribe, or pretend to
-  be a doctor, and directs callers to local emergency and
-  professional help.
-- **Night mode.** Softer and slower, shorter sentences, fewer
-  questions, a silent-companion option, and guided slow breathing
-  together, only with permission.
-- **Gentle limits.** A soft call length of about twenty minutes
-  with a warning before ending, never cut off during a crisis.
-  Saying "help" (or the equivalent in the chosen language) repeats
-  the limits and professional-help direction anytime.
-
-## How it works
-
-- `POST /voice` answers Twilio with Conversation Relay TwiML.
-- `/relay` is the WebSocket Twilio streams the conversation over.
-- `GET /health` is a simple health check.
-- The brain is an LLM reached through environment variables, with
-  fallbacks. Safety and consent checks run in code before the
-  model is ever called.
-
-## Run it
+## Run
 
 ```
 npm install
@@ -71,9 +18,7 @@ npm run build
 npm start
 ```
 
-Configuration is read from environment variables. Copy
-`.env.example` to `.env` and fill in your own values. Keys never
-live in code.
+Environment variables, keys never live in code:
 
 - `PORT` port to listen on, default 8080
 - `HAVEN_PUBLIC_HOST` public host Twilio connects to, for the wss URL
@@ -82,9 +27,21 @@ live in code.
 - `OPENROUTER_API_KEY` second backup brain
 - `HAVEN_MEMORY_FILE` consented memory file, default data/memory.json
 - `HAVEN_MEMORY_SALT` salt for hashing caller numbers
+- `TWILIO_AUTH_TOKEN` verifies Twilio webhook signatures on `/voice`
+- `HAVEN_RELAY_SECRET` signs short-lived tokens guarding `/relay`
 
-Point a Twilio phone number's voice webhook at `POST /voice` on
-your public host to try it with Conversation Relay.
+Twilio voice webhook: `POST /voice`, answers with Conversation Relay
+TwiML. Relay WebSocket: `/relay`. Health check: `GET /health`.
+
+## Security
+
+`TWILIO_AUTH_TOKEN` and `HAVEN_RELAY_SECRET` MUST both be set before
+a public phone number is opened. With the auth token set, `/voice`
+rejects requests Twilio did not sign. With the relay secret set,
+`/relay` only accepts the short-lived signed token this server puts
+in its own TwiML. While either variable is missing its check stays
+off so local tests and demos keep working, which is not safe for a
+public number. Secret values never live in code and are never logged.
 
 ## Test
 
@@ -92,11 +49,8 @@ your public host to try it with Conversation Relay.
 npm test
 ```
 
-A text simulation of the full flow in Indonesian and English,
-covering the three modes, consent memory, the returning-caller
-greeting, help and delete keywords, and the safety scripts. No
-phone and no Twilio credit needed.
+Text simulation of the full flow, no phone and no Twilio credit.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT
