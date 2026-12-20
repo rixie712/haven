@@ -32,6 +32,10 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
     passwordAsk: "Before we open the old story, what is your voice password?",
     passwordWrong:
       "That does not match, so I will not open the old story. We can start fresh instead.",
+    passwordOffer:
+      "If you like, say a short voice password now, so only you can open this story next time. Or say skip.",
+    passwordSet: "Done, your voice password is saved safely.",
+    passwordSkipped: "Alright, no voice password.",
     memoryAsk:
       "Would you like me to remember tonight's story for next time, or keep tonight just between us and forget it?",
     memoryYes: "Alright, I will keep only a short summary and your mood.",
@@ -81,6 +85,10 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
     passwordAsk: "Sebelum cerita lama dibuka, kata sandi suaramu apa?",
     passwordWrong:
       "Nggak cocok, jadi cerita lamanya nggak saya buka. Kita mulai baru saja ya.",
+    passwordOffer:
+      "Kalau mau, sebutkan kata sandi suara pendek sekarang, biar cuma kamu yang bisa membuka cerita ini nanti. Atau bilang lewati.",
+    passwordSet: "Sudah, kata sandi suaramu tersimpan aman.",
+    passwordSkipped: "Oke, tanpa kata sandi suara.",
     memoryAsk:
       "Ceritamu malam ini mau saya ingat buat besok, atau malam ini saja bebas dan nggak disimpan?",
     memoryYes: "Oke, yang saya simpan cuma ringkasan pendek dan suasana hatimu.",
@@ -130,6 +138,10 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
     passwordAsk: "Antes de abrir la historia anterior, ¿cuál es tu contraseña de voz?",
     passwordWrong:
       "No coincide, así que no abriré la historia anterior. Podemos empezar de nuevo.",
+    passwordOffer:
+      "Si quieres, di ahora una contraseña de voz corta, para que solo tú puedas abrir esta historia la próxima vez. O di omitir.",
+    passwordSet: "Listo, tu contraseña de voz está guardada de forma segura.",
+    passwordSkipped: "Está bien, sin contraseña de voz.",
     memoryAsk:
       "¿Quieres que recuerde lo de esta noche para la próxima vez, o prefieres que esta noche quede solo entre nosotros y se olvide?",
     memoryYes: "Está bien, guardaré solo un resumen corto y tu estado de ánimo.",
@@ -179,6 +191,10 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
     passwordAsk: "Purani baat kholne se pehle, aapka voice password kya hai?",
     passwordWrong:
       "Yeh match nahi hua, isliye main purani baat nahi kholoongi. Hum nayi shuruaat kar sakte hain.",
+    passwordOffer:
+      "Agar aap chahein, to ab ek chhota voice password boliye, taaki agli baar sirf aap hi yeh baat khol sakein. Ya chhodiye keh dijiye.",
+    passwordSet: "Ho gaya, aapka voice password surakshit save ho gaya.",
+    passwordSkipped: "Theek hai, bina voice password ke.",
     memoryAsk:
       "Kya aap chahte hain main aaj raat ki baat agli baar ke liye yaad rakhoon, ya aaj raat sirf hum dono ke beech rahe aur bhool jaayein?",
     memoryYes: "Theek hai, main sirf chhota sa summary aur aapka mood rakhoongi.",
