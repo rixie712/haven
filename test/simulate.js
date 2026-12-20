@@ -12,7 +12,7 @@ const fs = require("fs");
 const crypto = require("crypto");
 const { validateTwilioSignature, makeRelayToken, verifyRelayToken } = require("../dist/security");
 const { ReplyGate } = require("../dist/generation");
-const { hashPassword, verifyPassword, isLegacyPasswordHash, saveMemory, hashNumber } = require("../dist/memory");
+const { hashPassword, verifyPassword, isLegacyPasswordHash, saveMemory, findMemory, deleteMemory, hashNumber } = require("../dist/memory");
 const { callProvider, REPLY_TIMEOUT_BUDGET_MS } = require("../dist/brain");
 try { fs.unlinkSync("data/test-memory.json"); } catch {}
 
@@ -326,6 +326,52 @@ async function say(session, text) {
   await say(s, "didengarkan saja");
   r = await say(s, "hapus");
   check("bersihkan memori tes scrypt", r.text.includes("dihapus"));
+
+  console.log("\n=== Penyimpanan memori aman dari file rusak ===");
+  saveMemory({
+    numberHash: hashNumber("+6281200000005"),
+    lang: "id",
+    summary: "ringkasan tes simpan",
+    mood: "tenang",
+  });
+  const readBack = findMemory("+6281200000005");
+  check("simpan lalu baca kembali", !!readBack && readBack.summary === "ringkasan tes simpan" && readBack.mood === "tenang");
+  check(
+    "tidak ada file sementara tertinggal",
+    fs.readdirSync("data").filter((f) => f.includes(".tmp-")).length === 0
+  );
+  // Corrupt the memory file on purpose: the next read must move it
+  // aside as a timestamped backup instead of silently overwriting.
+  const corruptContent = "{ ini bukan json yang utuh";
+  fs.writeFileSync("data/test-memory.json", corruptContent);
+  const afterCorrupt = findMemory("+6281200000005");
+  check("file rusak dibaca sebagai kosong", afterCorrupt === null);
+  const backups = fs
+    .readdirSync("data")
+    .filter((f) => f.startsWith("test-memory.json.corrupt-"));
+  check("file rusak disimpan sebagai cadangan bertanda waktu", backups.length === 1);
+  check(
+    "isi cadangan sama dengan file rusak, tidak ditimpa diam-diam",
+    backups.length === 1 &&
+      fs.readFileSync(`data/${backups[0]}`, "utf8") === corruptContent
+  );
+  saveMemory({
+    numberHash: hashNumber("+6281200000005"),
+    lang: "id",
+    summary: "ringkasan sesudah rusak",
+    mood: "lega",
+  });
+  const afterResave = findMemory("+6281200000005");
+  check(
+    "simpan sesudah file rusak jalan dan cadangan tetap utuh",
+    !!afterResave &&
+      afterResave.summary === "ringkasan sesudah rusak" &&
+      fs.readFileSync(`data/${backups[0]}`, "utf8") === corruptContent
+  );
+  check("hapus tetap jalan", deleteMemory("+6281200000005") === true && findMemory("+6281200000005") === null);
+  for (const f of backups) {
+    try { fs.unlinkSync(`data/${f}`); } catch {}
+  }
 
   console.log(`\nHasil: ${passed} lolos, ${failed} gagal`);
   process.exit(failed ? 1 : 0);
