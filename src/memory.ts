@@ -3,7 +3,7 @@
 // No raw recordings, no transcripts, no names. Without consent nothing
 // is written. "Hapus" deletes the row immediately.
 
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from "crypto";
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import {
   existsSync,
   readFileSync,
@@ -36,8 +36,13 @@ function hash(value: string): string {
   return createHash("sha256").update(SALT + ":" + value).digest("hex");
 }
 
+// Phone numbers have a small search space, so the stored lookup
+// key is an HMAC keyed with the private salt, not a plain salted
+// hash. Without the salt, a leaked memory file cannot be reversed
+// by guessing numbers. Haven has no production rows yet, so this
+// format change orphans nothing real.
 export function hashNumber(phone: string): string {
-  return hash(phone.replace(/[^\d+]/g, ""));
+  return createHmac("sha256", SALT).update(phone.replace(/[^\d+]/g, "")).digest("hex");
 }
 
 // Voice passwords are short and spoken, so they need a slow hash
@@ -115,15 +120,31 @@ function isMemoryRow(value: unknown): value is MemoryRow {
   if (typeof row.lang !== "string" || !langs.has(row.lang)) return false;
   if (typeof row.summary !== "string" || row.summary.length > 4000) return false;
   if (typeof row.mood !== "string" || row.mood.length > 100) return false;
-  if (row.passwordHash !== undefined && (typeof row.passwordHash !== "string" || row.passwordHash.length > 1024)) return false;
+  if (row.passwordHash !== undefined) {
+    if (typeof row.passwordHash !== "string" || row.passwordHash.length > 1024) return false;
+    // Only the two real formats may load: legacy 64-hex, or scrypt
+    // with six parts. Anything else is corruption, quarantined by
+    // load() instead of being carried forever.
+    const legacy = /^[a-f0-9]{64}$/.test(row.passwordHash);
+    const scrypt = /^scrypt\$\d+\$\d+\$\d+\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/.test(row.passwordHash);
+    if (!legacy && !scrypt) return false;
+  }
   if (typeof row.updatedAt !== "string" || !Number.isFinite(Date.parse(row.updatedAt))) return false;
   return true;
 }
 
 function load(): MemoryRow[] {
   if (!existsSync(FILE)) return [];
+  let raw: string;
   try {
-    const parsed = JSON.parse(readFileSync(FILE, "utf8")) as unknown;
+    raw = readFileSync(FILE, "utf8");
+  } catch (err: any) {
+    // A permission or filesystem error is not corruption. Fail
+    // loudly and leave the file exactly where it is.
+    throw new Error(`memory file could not be read: ${err?.code || "io error"}`);
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed) || !parsed.every(isMemoryRow)) {
       throw new Error("memory file has an invalid schema");
     }
@@ -170,6 +191,12 @@ function save(rows: MemoryRow[]): void {
     try {
       chmodSync(FILE, 0o600);
     } catch {}
+    // Flush the directory too, so the rename itself survives a
+    // crash instead of the old file reappearing after reboot.
+    try {
+      const dirFd = openSync(dirname(FILE), "r");
+      try { fsyncSync(dirFd); } finally { closeSync(dirFd); }
+    } catch {}
   } catch (err) {
     try {
       unlinkSync(tmp);
@@ -203,7 +230,11 @@ export function findMemory(phone: string): MemoryRow | null {
   return load().find((r) => r.numberHash === h) || null;
 }
 
-export function saveMemory(row: Omit<MemoryRow, "updatedAt">): void {
+// Consent is a required argument, not a comment. The only way to
+// write a row is to pass explicit true, which the session does
+// after the caller agreed to summary and memory.
+export function saveMemory(consent: true, row: Omit<MemoryRow, "updatedAt">): void {
+  if (consent !== true) throw new Error("memory consent required");
   withMemoryLock(() => {
     const rows = load().filter((r) => r.numberHash !== row.numberHash);
     rows.push({ ...row, updatedAt: new Date().toISOString() });
