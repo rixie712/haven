@@ -11,6 +11,9 @@ const { Session } = require("../dist/session");
 const fs = require("fs");
 const crypto = require("crypto");
 const { validateTwilioSignature, makeRelayToken, verifyRelayToken } = require("../dist/security");
+const { ReplyGate } = require("../dist/generation");
+const { hashPassword, verifyPassword, isLegacyPasswordHash, saveMemory, hashNumber } = require("../dist/memory");
+const { callProvider, REPLY_TIMEOUT_BUDGET_MS } = require("../dist/brain");
 try { fs.unlinkSync("data/test-memory.json"); } catch {}
 
 let passed = 0;
@@ -237,6 +240,92 @@ async function say(session, text) {
   const expired = makeRelayToken(relaySecret, "+6281200000009", Date.now() - 10 * 60 * 1000);
   check("token relay kedaluwarsa ditolak", verifyRelayToken(relaySecret, expired, "+6281200000009") === false);
   check("token relay rusak ditolak", verifyRelayToken(relaySecret, relayToken + "x", "+6281200000009") === false);
+
+  console.log("\n=== Hapus membersihkan sesi ===");
+  s = new Session("+6281200000003");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  await say(s, "cerita rahasia yang harus hilang malam ini");
+  check("riwayat terisi sebelum hapus", s.history.length >= 2);
+  r = await say(s, "hapus");
+  check("hapus mengosongkan riwayat sesi", r.text.includes("dihapus") && s.history.length === 0);
+  r = await say(s, "mulai lagi dari awal ya");
+  check(
+    "giliran sesudah hapus tanpa cerita lama",
+    s.history.length === 2 &&
+      !JSON.stringify(s.history).includes("cerita rahasia")
+  );
+  r = await say(s, "hapus");
+  check("hapus lagi tetap bersih", s.history.length === 0);
+
+  console.log("\n=== Gerbang interupsi ===");
+  const gate = new ReplyGate();
+  const gen1 = gate.begin();
+  check("generasi awal masih berlaku", gate.isCurrent(gen1) === true);
+  gate.interrupt();
+  check("interupsi membatalkan jawaban lama", gate.isCurrent(gen1) === false);
+  const gen2 = gate.begin();
+  check("ucapan baru generasi baru berlaku", gate.isCurrent(gen2) === true);
+  const gen3 = gate.begin();
+  check("ucapan lebih baru membatalkan yang lama", gate.isCurrent(gen2) === false && gate.isCurrent(gen3) === true);
+
+  console.log("\n=== Batas waktu otak ===");
+  check("anggaran total balasan paling lama 14 detik", REPLY_TIMEOUT_BUDGET_MS <= 14000, String(REPLY_TIMEOUT_BUDGET_MS));
+  process.env.HAVEN_TEST_KEY = "dummy-key-for-timeout-test";
+  const realFetch = global.fetch;
+  global.fetch = (url, opts) =>
+    new Promise((resolve, reject) => {
+      opts.signal.addEventListener("abort", () => {
+        const err = new Error("aborted");
+        err.name = "AbortError";
+        reject(err);
+      });
+    });
+  const hangStart = Date.now();
+  const hangResult = await callProvider(
+    { name: "palsu", url: "https://example.test/chat", keyEnv: "HAVEN_TEST_KEY", model: "dummy", timeoutMs: 60, summaryTimeoutMs: 60 },
+    "system",
+    [{ role: "user", content: "halo" }],
+    60
+  );
+  const hangMs = Date.now() - hangStart;
+  global.fetch = realFetch;
+  delete process.env.HAVEN_TEST_KEY;
+  check("provider menggantung diputus timeout", hangResult === null && hangMs < 2000, `${hangMs}ms`);
+
+  console.log("\n=== Kata sandi scrypt dan format lama ===");
+  const newHash1 = hashPassword("Kucing Oranye");
+  const newHash2 = hashPassword("kucing oranye");
+  check("hash baru format scrypt", newHash1.startsWith("scrypt$") && !isLegacyPasswordHash(newHash1));
+  check("salt unik per kata sandi", newHash1 !== newHash2);
+  check("verifikasi scrypt benar", verifyPassword("kucing oranye", newHash1) === true);
+  check("verifikasi scrypt salah ditolak", verifyPassword("anjing hitam", newHash1) === false);
+  const legacySalt = process.env.HAVEN_MEMORY_SALT || "haven-dev-salt-change-me";
+  const legacyHash = crypto.createHash("sha256").update(legacySalt + ":" + "kata lama").digest("hex");
+  check("hash lama terdeteksi lama", isLegacyPasswordHash(legacyHash) === true);
+  check("verifikasi format lama benar", verifyPassword("kata lama", legacyHash) === true);
+  check("verifikasi format lama salah ditolak", verifyPassword("kata baru", legacyHash) === false);
+  saveMemory({
+    numberHash: hashNumber("+6281200000004"),
+    lang: "id",
+    summary: "ringkasan lama",
+    mood: "lelah",
+    passwordHash: legacyHash,
+  });
+  s = new Session("+6281200000004");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "lanjut cerita kemarin");
+  r = await say(s, "kata lama");
+  check("kata sandi lama diterima di alur nyata", r.text.includes("bukan psikolog"));
+  const upgradedStored = fs.readFileSync("data/test-memory.json", "utf8");
+  check("hash lama tersimpan ulang sebagai scrypt", upgradedStored.includes("scrypt$") && !upgradedStored.includes(legacyHash));
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  r = await say(s, "hapus");
+  check("bersihkan memori tes scrypt", r.text.includes("dihapus"));
 
   console.log(`\nHasil: ${passed} lolos, ${failed} gagal`);
   process.exit(failed ? 1 : 0);
