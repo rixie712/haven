@@ -449,8 +449,25 @@ export class Session {
         return { text: ack + " " + SCRIPTS[this.lang].professionalAsk, lang: this.lang };
       }
       case "professionalAsk": {
+        const answer = answerYesNo(this.lang, text);
+        if (answer === "yes") {
+          this.state = "ended";
+          return {
+            text: SCRIPTS[this.lang].help + " " + SCRIPTS[this.lang].closing,
+            lang: this.lang,
+            endCall: true,
+          };
+        }
+        if (answer === "no") {
+          this.state = "ended";
+          return this.say("closing", { endCall: true });
+        }
         this.state = "ended";
-        return this.say("closing", { endCall: true });
+        return {
+          text: SCRIPTS[this.lang].professionalUnsure + " " + SCRIPTS[this.lang].closing,
+          lang: this.lang,
+          endCall: true,
+        };
       }
       default:
         this.state = "ended";
