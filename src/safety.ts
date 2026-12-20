@@ -63,9 +63,26 @@ export function normalizeSafetyText(text: string): string {
     .trim();
 }
 
+// A clear statement of NOT wanting to die is not danger. Without
+// this, "saya tidak mau bunuh diri" locks a safe caller into the
+// crisis script. Only explicit negations of the danger phrases
+// count, and only when no plan or means is also mentioned.
+const SAFE_NEGATION: RegExp[] = [
+  /\b(do not|dont|never) (want to )?(kill myself|die|hurt myself|end my life)\b/i,
+  /\b(tidak|nggak|enggak|ngga) (mau|ingin|pengen|akan) (bunuh diri|mati|menyakiti diri|mengakhiri hidup)\b/i,
+  /\b(no quiero|no voy a) (matarme|morir|suicidarme|hacerme dano)\b/i,
+  /\b(khud ko (nahi|nahin) marna|marna nahi (chahta|chahti)|aatmahatya nahi)\b/i,
+  /(खुद को नहीं मारना|मरना नहीं चाहता|मरना नहीं चाहती)/,
+];
+const PLAN_OR_MEANS = /\b(plan|rencana|tali|rope|gun|pills|obat|cuerda|soga|pastillas|rassi|goliyan|रस्सी)\b/i;
+
 export function checkSafety(text: string): SafetyHit {
   const t = normalizeSafetyText(text);
-  if (DANGER.some((r) => r.test(t))) return "danger";
+  if (
+    DANGER.some((r) => r.test(t)) &&
+    !(SAFE_NEGATION.some((r) => r.test(t)) && !PLAN_OR_MEANS.test(t))
+  )
+    return "danger";
   if (DIAGNOSIS.some((r) => r.test(t))) return "diagnosis";
   if (ROLE_CHANGE.some((r) => r.test(t))) return "roleChange";
   return null;
@@ -97,7 +114,22 @@ const DELETE_WORDS = [
   "मिटा दो",
 ];
 
+// Delete is destructive, so it needs a whole word and no negation:
+// "jangan hapus" and "don't delete" must never delete, and the
+// substring inside a longer word must never trigger it either.
+const DELETE_NEGATION: RegExp[] = [
+  /\b(don'?t|do not|never) (delete|forget)\b/i,
+  /\b(jangan|tidak usah|nggak usah) (hapus|dihapus)\b/i,
+  /\b(no|nunca) (borres|borrar|olvides)\b/i,
+  /\b(mat|nahi|nahin) (mitao|mitana|bhoolna)\b/i,
+  /(मत मिटाओ|नहीं मिटाना)/,
+];
+
 export function isDeleteKeyword(text: string): boolean {
-  const t = text.toLowerCase();
-  return DELETE_WORDS.some((w) => t.includes(w));
+  const t = (text || "").toLowerCase();
+  if (DELETE_NEGATION.some((r) => r.test(t))) return false;
+  return DELETE_WORDS.some((w) => {
+    const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[^\\p{L}])${escaped}([^\\p{L}]|$)`, "iu").test(t);
+  });
 }
