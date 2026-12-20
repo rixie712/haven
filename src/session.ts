@@ -5,6 +5,7 @@
 import { OPENING, SCRIPTS, type Lang } from "./scripts";
 import { checkSafety, isHelpKeyword, isDeleteKeyword } from "./safety";
 import { askBrain, summarize, type Mode, type Turn } from "./brain";
+import { analyzeTone } from "./tone";
 import {
   findMemory,
   saveMemory,
@@ -150,6 +151,7 @@ export class Session {
   private memoryConsent: boolean | null = null;
   private pendingSummary: { summary: string; mood: string } | null = null;
   private passwordSet: string | undefined;
+  private lastCallerTurnAt: number | undefined;
 
   constructor(private callerNumber: string) {
     this.memory = callerNumber ? findMemory(callerNumber) : null;
@@ -185,6 +187,10 @@ export class Session {
 
   async handle(rawText: string, signal?: AbortSignal): Promise<Reply> {
     const text = (rawText || "").trim();
+    const now = Date.now();
+    const turnGapMs =
+      this.lastCallerTurnAt === undefined ? undefined : now - this.lastCallerTurnAt;
+    this.lastCallerTurnAt = now;
 
     // Safety first, in every state, before anything else.
     const hit = checkSafety(text);
@@ -211,6 +217,7 @@ export class Session {
       this.history = [];
       this.pendingSummary = null;
       this.passwordSet = undefined;
+      this.lastCallerTurnAt = undefined;
       if (this.state === "language") {
         // Language not chosen yet: confirm in English and repeat
         // the menu so the call can continue.
@@ -383,13 +390,19 @@ export class Session {
         ].slice(-MAX_HISTORY_TURNS);
         const memorySummary =
           this.memory && this.memoryConsent !== false ? this.memory.summary : undefined;
+        // Safety, crisis lock, mode, and closing checks above have
+        // already run. Tone is guessed only here, from this
+        // utterance and the pause before it, and is passed solely
+        // as reply style. It is not added to history or memory.
+        const tone = analyzeTone(text, this.lang, turnGapMs);
         const { text: reply, crisis: outputCrisis } = await askBrain(
           this.lang,
           this.mode,
           this.night,
           candidateHistory,
           memorySummary,
-          signal
+          signal,
+          tone
         );
         // A cancelled/stale generation must not mutate conversational history.
         if (signal?.aborted) return { text: "", lang: this.lang };
