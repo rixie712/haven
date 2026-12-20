@@ -584,6 +584,37 @@ async function say(session, text) {
   r = await say(s, "saya masih di sini");
   check("krisis tidak dipotong batas waktu", r.endCall !== true && r.text.includes("nomor darurat"));
 
+  console.log("\n=== Persetujuan dan bantuan profesional ===");
+  s = new Session("");
+  await say(s, "bahasa Indonesia");
+  r = await say(s, "belum yakin");
+  check("consent ambigu tidak dianggap setuju", s.state === "consent" && !r.text.includes("Oke, saya dengarkan"));
+  r = await say(s, "nggak oke");
+  check("negasi eksplisit menolak consent", s.state === "ended" && r.endCall === true);
+
+  s = new Session("");
+  await say(s, "bahasa Indonesia");
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  await say(s, "selesai");
+  await say(s, "tidak usah dirangkum");
+  await say(s, "tidak perlu diingat");
+  r = await say(s, "iya, saya butuh bantuan profesional");
+  check("jawaban ya pada bantuan profesional memberi arahan", r.endCall === true && r.text.includes("layanan darurat"));
+
+  s = new Session("");
+  await say(s, "bahasa Indonesia");
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  await say(s, "selesai");
+  await say(s, "tidak usah dirangkum");
+  await say(s, "tidak perlu diingat");
+  r = await say(s, "belum tahu");
+  check("jawaban ragu pada bantuan profesional ditutup lembut", r.endCall === true && r.text.includes("nggak harus memutuskan malam ini"));
+
+  const tamperedHash = hashPassword("kucing oranye").replace("scrypt$16384$", "scrypt$1073741824$");
+  check("parameter scrypt diubah dari file ditolak", verifyPassword("kucing oranye", tamperedHash) === false);
+
   console.log("\n=== Galat sesi tidak menjatuhkan server ===");
   const broken = { lang: "id", handle: async () => { throw new Error("ledakan uji"); } };
   const apology = await handleSafely(broken, "cerita rahasia");
