@@ -140,10 +140,11 @@ export function sanitizeReply(text: string, lang: Lang, mode: Mode): string {
   const clean = (text || "").trim();
   if (!clean) return FALLBACK[lang];
   if (MEDICAL_OUTPUT.some((r) => r.test(clean))) return SCRIPTS[lang].diagnosis;
-  if (mode === "listen" && ADVICE_OUTPUT.some((r) => r.test(clean))) {
-    return FALLBACK[lang];
-  }
-  const sentences = splitSentences(clean).slice(0, 2).map((sentence) => shortenSentence(sentence));
+  if (mode === "listen" && ADVICE_OUTPUT.some((r) => r.test(clean))) return FALLBACK[lang];
+  // Perspective and small-step modes must stay concise too. A small-step
+  // response is reduced to one sentence so the model cannot turn it into a list.
+  const maxSentences = mode === "step" ? 1 : 2;
+  const sentences = splitSentences(clean).slice(0, maxSentences).map((sentence) => shortenSentence(sentence));
   return sentences.length ? sentences.join(" ") : FALLBACK[lang];
 }
 
@@ -151,12 +152,16 @@ export async function callProvider(
   p: Provider,
   system: string,
   history: Turn[],
-  timeoutMs: number
+  timeoutMs: number,
+  externalSignal?: AbortSignal
 ): Promise<string | null> {
   const key = process.env[p.keyEnv];
   if (!key) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const abortFromCaller = () => controller.abort();
+  if (externalSignal?.aborted) controller.abort();
+  else externalSignal?.addEventListener("abort", abortFromCaller, { once: true });
   try {
     const res = await fetch(p.url, {
       method: "POST",
@@ -185,6 +190,7 @@ export async function callProvider(
     return null;
   } finally {
     clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", abortFromCaller);
   }
 }
 
@@ -193,11 +199,14 @@ export async function askBrain(
   mode: Mode,
   night: boolean,
   history: Turn[],
-  memorySummary?: string
+  memorySummary?: string,
+  signal?: AbortSignal
 ): Promise<{ text: string; provider: string }> {
   const system = systemPrompt(lang, mode, night, memorySummary);
   for (const p of PROVIDERS) {
-    const text = await callProvider(p, system, history.slice(-12), p.timeoutMs);
+    if (signal?.aborted) return { text: FALLBACK[lang], provider: "cancelled" };
+    const text = await callProvider(p, system, history.slice(-12), p.timeoutMs, signal);
+    if (signal?.aborted) return { text: FALLBACK[lang], provider: "cancelled" };
     if (text) return { text: sanitizeReply(text, lang, mode), provider: p.name };
   }
   return { text: FALLBACK[lang], provider: "fallback" };
