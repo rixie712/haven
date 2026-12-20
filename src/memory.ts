@@ -3,7 +3,7 @@
 // No raw recordings, no transcripts, no names. Without consent nothing
 // is written. "Hapus" deletes the row immediately.
 
-import { createHash } from "crypto";
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "fs";
 import { dirname } from "path";
 import type { Lang } from "./scripts";
@@ -28,8 +28,62 @@ export function hashNumber(phone: string): string {
   return hash(phone.replace(/[^\d+]/g, ""));
 }
 
+// Voice passwords are short and spoken, so they need a slow hash
+// with a unique salt per password: scrypt from Node itself, stored
+// as scrypt$N$r$p$salt$hash in base64. Rows saved before this change
+// hold a plain salted SHA-256 hex digest; those still verify, and
+// the session re-saves them in the new format after a correct entry.
+const SCRYPT_N = 16384;
+const SCRYPT_R = 8;
+const SCRYPT_P = 1;
+const SCRYPT_KEYLEN = 32;
+
+function normalizePassword(password: string): string {
+  return password.toLowerCase().trim();
+}
+
 export function hashPassword(password: string): string {
-  return hash(password.toLowerCase().trim());
+  const salt = randomBytes(16);
+  const derived = scryptSync(normalizePassword(password), salt, SCRYPT_KEYLEN, {
+    N: SCRYPT_N,
+    r: SCRYPT_R,
+    p: SCRYPT_P,
+  });
+  return [
+    "scrypt",
+    SCRYPT_N,
+    SCRYPT_R,
+    SCRYPT_P,
+    salt.toString("base64"),
+    derived.toString("base64"),
+  ].join("$");
+}
+
+export function isLegacyPasswordHash(stored: string): boolean {
+  return !stored.startsWith("scrypt$");
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  const normalized = normalizePassword(password);
+  if (isLegacyPasswordHash(stored)) {
+    const expected = Buffer.from(hash(normalized), "utf8");
+    const actual = Buffer.from(stored, "utf8");
+    return expected.length === actual.length && timingSafeEqual(expected, actual);
+  }
+  const parts = stored.split("$");
+  if (parts.length !== 6) return false;
+  const [, n, r, p, saltB64, hashB64] = parts;
+  try {
+    const expected = Buffer.from(hashB64, "base64");
+    const derived = scryptSync(normalized, Buffer.from(saltB64, "base64"), expected.length, {
+      N: Number(n),
+      r: Number(r),
+      p: Number(p),
+    });
+    return derived.length === expected.length && timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
 }
 
 function load(): MemoryRow[] {
