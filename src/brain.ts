@@ -4,6 +4,7 @@
 // the caller is never left in silence.
 
 import { SCRIPTS, type Lang } from "./scripts";
+import { toneStyleDirective, type Tone } from "./tone";
 
 export type Mode = "listen" | "perspective" | "step";
 
@@ -27,7 +28,13 @@ const MODE_RULE: Record<Mode, string> = {
   step: "Mode: small step. Suggest exactly one tiny physical step, like drinking water, washing the face, breathing slowly, or writing one sentence. Never a life decision.",
 };
 
-export function systemPrompt(lang: Lang, mode: Mode, night: boolean, memorySummary?: string): string {
+export function systemPrompt(
+  lang: Lang,
+  mode: Mode,
+  night: boolean,
+  memorySummary?: string,
+  tone: Tone = "neutral"
+): string {
   return [
     "You are Alea from Haven, a place to be heard. You are an AI companion for venting on the phone, not a psychologist, not a doctor, not a therapist.",
     `Speak only in ${LANG_NAME[lang]}. Short spoken sentences, one idea per sentence, everyday words, no clinical terms, no lists.`,
@@ -38,6 +45,7 @@ export function systemPrompt(lang: Lang, mode: Mode, night: boolean, memorySumma
     "Follow the caller on family, shame and religion. Do not impose values or take family sides.",
     "Healthy distance: you are an AI friend, not a partner or family. Gently encourage real human connection if attachment appears.",
     MODE_RULE[mode],
+    toneStyleDirective(tone),
     night
       ? "Night mode: softer and slower, even shorter sentences, fewer questions. Silent company is fine."
       : "",
@@ -101,6 +109,32 @@ const FALLBACK: Record<Lang, string> = {
   es: "Sigo aquí contigo. Cuéntame un poco más, despacio.",
   hi: "Main yahin aapke saath hoon. Dheere-dheere aur bataiye.",
 };
+
+const TONE_FALLBACK: Record<Tone, Record<Lang, string>> = {
+  tense: {
+    en: "I am here with you. Slowly, one thing at a time.",
+    id: "Saya di sini menemani. Pelan-pelan saja, satu-satu ya.",
+    es: "Estoy aquí contigo. Despacio, una cosa a la vez.",
+    hi: "Main yahin aapke saath hoon. Dheere-dheere, ek-ek karke bataiye.",
+  },
+  sadSlow: {
+    en: "I hear you. There is no rush; I will stay here with you.",
+    id: "Saya dengar. Nggak usah buru-buru, saya temani di sini.",
+    es: "Te escucho. Sin prisa; me quedo aquí contigo.",
+    hi: "Main sun rahi hoon. Jaldi nahi hai; main yahin aapke saath hoon.",
+  },
+  flatTired: {
+    en: "I am still here. Even a little bit is enough for now.",
+    id: "Saya masih di sini. Cerita sedikit saja juga boleh.",
+    es: "Sigo aquí. Aunque sea un poquito, está bien por ahora.",
+    hi: "Main yahin hoon. Thoda sa batana bhi kaafi hai.",
+  },
+  neutral: FALLBACK,
+};
+
+function fallbackFor(lang: Lang, tone: Tone): string {
+  return TONE_FALLBACK[tone][lang];
+}
 
 // Deterministic output guard. The prompt asks for at most two short
 // sentences and no diagnosis or medicine, but a prompt is a request,
@@ -233,13 +267,14 @@ export async function askBrain(
   night: boolean,
   history: Turn[],
   memorySummary?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  tone: Tone = "neutral"
 ): Promise<{ text: string; provider: string; crisis?: boolean }> {
-  const system = systemPrompt(lang, mode, night, memorySummary);
+  const system = systemPrompt(lang, mode, night, memorySummary, tone);
   for (const p of PROVIDERS) {
-    if (signal?.aborted) return { text: FALLBACK[lang], provider: "cancelled" };
+    if (signal?.aborted) return { text: fallbackFor(lang, tone), provider: "cancelled" };
     const text = await callProvider(p, system, history.slice(-12), p.timeoutMs, signal);
-    if (signal?.aborted) return { text: FALLBACK[lang], provider: "cancelled" };
+    if (signal?.aborted) return { text: fallbackFor(lang, tone), provider: "cancelled" };
     if (text) {
       return {
         text: sanitizeReply(text, lang, mode),
@@ -248,7 +283,7 @@ export async function askBrain(
       };
     }
   }
-  return { text: FALLBACK[lang], provider: "fallback" };
+  return { text: fallbackFor(lang, tone), provider: "fallback" };
 }
 
 // Mood is stored, so it is never free model text. Only a small
