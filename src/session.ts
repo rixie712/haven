@@ -81,7 +81,7 @@ export function answerYesNo(lang: Lang, text: string): YesNo {
 }
 
 const CLOSING_WORDS =
-  /(^|[^a-záéíóúñ])(selesai|finish|finished|done|bye|goodbye|terminé|termine|khatam|cukup|udah dulu|sudah dulu|adios|adiós|alvida)(?![a-záéíóúñ])/i;
+  /(^|[^a-záéíóúñ])(selesai|finish|finished|done|bye|goodbye|terminé|termine|khatam|cukup|udah dulu|sudah dulu|adios|adiós|alvida)(?![a-záéíóúñ])|(अलविदा|बाय|समाप्त|खत्म)/i;
 
 // A negated closing word means the caller is not finished yet:
 // "I haven't finished" and "not done yet" contain closing words
@@ -91,7 +91,7 @@ const CLOSING_NEGATION: RegExp[] = [
   /\b(belum selesai|belum cukup|belum mau selesai|jangan berhenti|belum dulu)\b/i,
   /\b(no he terminado|no terminé|aún no termino|todavía no|no pares)\b/i,
   /\b(abhi khatam nahi|khatam nahi hua|abhi nahi|rukna nahi|mat ruko)\b/i,
-  /(अभी खत्म नहीं|खत्म नहीं हुआ)/,
+  /(अभी खत्म नहीं|खत्म नहीं हुआ|अभी समाप्त नहीं|समाप्त नहीं हुआ)/,
 ];
 
 export function isClosing(text: string): boolean {
@@ -197,7 +197,10 @@ export class Session {
 
     if (isHelpKeyword(text)) return this.say("help");
 
-    if (isDeleteKeyword(text) && this.state !== "language") {
+    if (isDeleteKeyword(text)) {
+      // Delete works in every state, even before a language is
+      // chosen: a privacy request is never ignored because the
+      // caller has not picked a menu language yet.
       if (this.callerNumber) deleteMemory(this.callerNumber);
       // Delete means delete: stored memory, the loaded copy, this
       // session's whole conversation history, any pending summary and
@@ -208,6 +211,12 @@ export class Session {
       this.history = [];
       this.pendingSummary = null;
       this.passwordSet = undefined;
+      if (this.state === "language") {
+        // Language not chosen yet: confirm in English and repeat
+        // the menu so the call can continue.
+        return { text: SCRIPTS.en.deleted + " " + OPENING, lang: "en" };
+      }
+      if (this.state === "ended") return this.say("deleted", { endCall: true });
       return this.say("deleted");
     }
 
@@ -230,6 +239,19 @@ export class Session {
         return this.say("crisisClosing", { endCall: true });
       }
       return this.say("crisisStay");
+    }
+
+    // The soft twenty-minute limit applies in every state, not
+    // only while venting, so a call cannot sit in consent or
+    // password choice forever. Crisis returned above and is
+    // never cut by the clock. Closing states are exempt so the
+    // summary, memory, and professional-help questions can finish.
+    if (
+      this.elapsedMinutes() >= 20 &&
+      !["summaryAsk", "memoryAsk", "passwordSet", "passwordSkipConfirm", "professionalAsk", "ended"].includes(this.state)
+    ) {
+      this.state = "ended";
+      return this.say("timeClose", { endCall: true });
     }
 
     if (this.state === "venting" || this.state === "mode") {
@@ -298,7 +320,7 @@ export class Session {
           // proved the password, keeping the rest of the row intact.
           if (isLegacyPasswordHash(this.memory.passwordHash) && this.callerNumber) {
             const upgraded = hashPassword(text);
-            saveMemory({
+            saveMemory(true, {
               numberHash: hashNumber(this.callerNumber),
               lang: this.memory.lang,
               summary: this.memory.summary,
@@ -524,7 +546,7 @@ export class Session {
       };
     }
     this.passwordSet = passwordHash;
-    saveMemory({
+    saveMemory(true, {
       numberHash: hashNumber(this.callerNumber),
       lang: this.lang,
       summary: this.pendingSummary.summary,
