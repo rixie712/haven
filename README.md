@@ -117,13 +117,22 @@ your public host to try it with Conversation Relay.
 `TWILIO_AUTH_TOKEN` and `HAVEN_RELAY_SECRET` MUST both be set before
 a public phone number is opened, and `HAVEN_MEMORY_SALT` must be a
 private value. The server enforces this: with `HAVEN_PUBLIC_HOST`
-set, it refuses to start if the salt is missing or still the
-development default, or if either token is empty. With the auth
-token set, `/voice` rejects requests Twilio did not sign. With the
-relay secret set, `/relay` only accepts the short-lived signed
-token this server puts in its own TwiML. Local runs without a
-public host keep working for tests and demos. Secret values never
-live in code and are never logged.
+set, or `NODE_ENV=production`, it refuses to start unless the salt
+and the relay secret are private values of at least 32 characters
+and the auth token is present. With the auth token set, `/voice`
+rejects requests Twilio did not sign, and the caller number is read
+only from the signed POST body. The relay URL in the TwiML carries
+an opaque random session ID and a short-lived signed token, never
+the caller phone number; the server keeps the caller mapping in a
+one-time in-memory handoff that expires after two minutes, so run a
+single server instance unless that registry moves to shared
+storage. Interrupted turns cancel the model request and are not
+committed to conversation history. Terminate TLS at a trusted
+proxy, set `HAVEN_PUBLIC_HOST` to the exact public hostname, and
+make sure the proxy does not log query strings on `/relay`: the
+token is temporary, but it is still a bearer credential. Local runs
+without a public host keep working for tests and demos. Secret
+values never live in code and are never logged.
 
 ## Test
 
