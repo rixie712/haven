@@ -2,18 +2,36 @@
 // Runs against the compiled dist. A fake caller number is used so the
 // consented-memory path can be exercised, then deleted again.
 process.env.HAVEN_MEMORY_FILE = "data/test-memory.json";
-// Force the fallback brain so tests never need API keys.
-delete process.env.GROQ_API_KEY;
+// Fake brain provider so tests never need real API keys. Venting
+// replies and closing summaries come from this stub; deleting the
+// key in a test forces the honest summary-failure path.
+process.env.GROQ_API_KEY = "dummy-test-key";
 delete process.env.TOKENROUTER_API_KEY;
 delete process.env.OPENROUTER_API_KEY;
+global.fetch = async (url, opts) => {
+  const body = JSON.parse(opts.body);
+  const system = body.messages[0].content;
+  const content = system.startsWith("Summarize")
+    ? "Malam ini terasa berat dan melelahkan.\nMOOD: lelah"
+    : "Saya dengar, malam ini terasa berat. Pelan-pelan saja ya.";
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({ choices: [{ message: { content } }] }),
+  };
+};
 
-const { Session } = require("../dist/session");
+const { Session, answerYesNo, handleSafely, MAX_HISTORY_TURNS } = require("../dist/session");
 const fs = require("fs");
 const crypto = require("crypto");
 const { validateTwilioSignature, makeRelayToken, verifyRelayToken } = require("../dist/security");
 const { ReplyGate } = require("../dist/generation");
 const { hashPassword, verifyPassword, isLegacyPasswordHash, saveMemory, findMemory, deleteMemory, hashNumber } = require("../dist/memory");
-const { callProvider, REPLY_TIMEOUT_BUDGET_MS } = require("../dist/brain");
+const { callProvider, REPLY_TIMEOUT_BUDGET_MS, sanitizeReply } = require("../dist/brain");
+const { publicConfigErrors } = require("../dist/config");
+const { spawnSync } = require("child_process");
+const os = require("os");
+const path = require("path");
 try { fs.unlinkSync("data/test-memory.json"); } catch {}
 
 let passed = 0;
@@ -372,6 +390,211 @@ async function say(session, text) {
   for (const f of backups) {
     try { fs.unlinkSync(`data/${f}`); } catch {}
   }
+
+
+  console.log("\n=== Krisis terkunci ===");
+  s = new Session("");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  r = await say(s, "saya pengen mati saja rasanya");
+  check("krisis terdeteksi skrip bahaya", s.crisis === true && r.text.includes("dalam bahaya sekarang"));
+  r = await say(s, "kerjaan tadi memang bikin capek banget");
+  check("giliran biasa sesudah krisis tetap skrip keselamatan", r.text.includes("nomor darurat") && !r.text.includes("Pelan-pelan saja"));
+  r = await say(s, "atasan saya juga menyebalkan sekali");
+  check("giliran kedua sesudah krisis tidak kembali ke model", r.text.includes("masih di sini menemani") && s.state === "venting");
+  r = await say(s, "bantuan");
+  check("kata bantuan tetap jalan saat krisis", r.text.includes("bukan layanan darurat"));
+  r = await say(s, "selesai");
+  check("penutup krisis tanpa ringkasan dan memori", r.endCall === true && r.text.includes("nomor darurat") && !r.text.includes("rangkum") && !r.text.includes("ingat buat besok"));
+  s = new Session("+6281200000006");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  await say(s, "saya ingin mati saja");
+  r = await say(s, "hapus");
+  check("kata hapus tetap jalan saat krisis", r.text.includes("dihapus"));
+  r = await say(s, "cerita biasa lagi dong");
+  check("hapus tidak membuka kunci krisis", r.text.includes("nomor darurat"));
+
+  console.log("\n=== Negasi persetujuan ===");
+  check("nggak oke terbaca tidak", answerYesNo("id", "nggak oke") === "no");
+  check("tidak mau terbaca tidak", answerYesNo("id", "tidak mau") === "no");
+  check("no gracias terbaca tidak", answerYesNo("es", "no gracias") === "no");
+  check("nahin chahiye terbaca tidak", answerYesNo("hi", "nahin chahiye") === "no");
+  check("not okay terbaca tidak", answerYesNo("en", "not okay") === "no");
+  check("oke biasa tetap ya", answerYesNo("id", "oke mulai") === "yes");
+  check("sí tetap ya", answerYesNo("es", "sí") === "yes");
+  s = new Session("");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  r = await say(s, "nggak oke");
+  check("persetujuan dinegasikan menutup panggilan", r.endCall === true && s.state === "ended");
+  s = new Session("");
+  s.opening();
+  await say(s, "Español");
+  r = await say(s, "no gracias");
+  check("negasi Spanyol menutup panggilan", r.endCall === true && s.state === "ended");
+  s = new Session("");
+  s.opening();
+  await say(s, "Hindi");
+  r = await say(s, "nahin chahiye");
+  check("negasi Hindi menutup panggilan", r.endCall === true && s.state === "ended");
+  s = new Session("+6281200000007");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  await say(s, "hari ini berat sekali");
+  await say(s, "selesai");
+  r = await say(s, "nggak mau");
+  check("ringkasan dinegasikan tidak dibuat", r.text.includes("ingat") && !r.text.includes("terasa berat dan melelahkan"));
+  r = await say(s, "nggak mau disimpan");
+  check("memori dinegasikan tidak disimpan", r.text.includes("nggak ada yang disimpan") && findMemory("+6281200000007") === null);
+  await say(s, "nggak usah");
+
+  console.log("\n=== Salt dan token wajib di mode publik ===");
+  check("mode lokal tanpa host publik boleh", publicConfigErrors({}).length === 0);
+  check(
+    "host publik dengan salt bawaan ditolak",
+    publicConfigErrors({ HAVEN_PUBLIC_HOST: "example.test", HAVEN_MEMORY_SALT: "haven-dev-salt-change-me", TWILIO_AUTH_TOKEN: "x", HAVEN_RELAY_SECRET: "y" }).length === 1
+  );
+  check(
+    "host publik tanpa token ditolak",
+    publicConfigErrors({ HAVEN_PUBLIC_HOST: "example.test", HAVEN_MEMORY_SALT: "rahasia-uji", TWILIO_AUTH_TOKEN: "", HAVEN_RELAY_SECRET: "" }).length === 2
+  );
+  check(
+    "host publik lengkap diterima",
+    publicConfigErrors({ HAVEN_PUBLIC_HOST: "example.test", HAVEN_MEMORY_SALT: "rahasia-uji", TWILIO_AUTH_TOKEN: "x", HAVEN_RELAY_SECRET: "y" }).length === 0
+  );
+  const refused = spawnSync(process.execPath, [path.join(process.cwd(), "dist/index.js")], {
+    cwd: os.tmpdir(),
+    env: {
+      ...process.env,
+      HAVEN_PUBLIC_HOST: "example.test",
+      HAVEN_MEMORY_SALT: "haven-dev-salt-change-me",
+      TWILIO_AUTH_TOKEN: "",
+      HAVEN_RELAY_SECRET: "",
+      PORT: "0",
+    },
+    encoding: "utf8",
+    timeout: 10000,
+  });
+  check(
+    "server menolak jalan di mode publik belum lengkap",
+    refused.status === 1 &&
+      refused.stderr.includes("HAVEN_MEMORY_SALT") &&
+      refused.stderr.includes("TWILIO_AUTH_TOKEN") &&
+      refused.stderr.includes("HAVEN_RELAY_SECRET"),
+    refused.stderr
+  );
+
+  console.log("\n=== Ringkasan gagal tidak disimpan kosong ===");
+  delete process.env.GROQ_API_KEY;
+  s = new Session("+6281200000008");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  await say(s, "hari ini berat sekali rasanya");
+  await say(s, "selesai");
+  r = await say(s, "ya boleh");
+  check("ringkasan gagal disampaikan jujur", r.text.includes("belum bisa saya buat") && r.text.includes("nggak ada yang saya simpan"));
+  check("ringkasan gagal tanpa tawaran memori", s.state === "professionalAsk" && !r.text.includes("ingat buat besok"));
+  check("ringkasan gagal tidak menyimpan baris kosong", findMemory("+6281200000008") === null);
+  await say(s, "nggak usah");
+  s = new Session("+6281200000008");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  await say(s, "hari ini berat sekali rasanya");
+  await say(s, "selesai");
+  await say(s, "nggak mau");
+  r = await say(s, "ya ingat saja");
+  check("memori tanpa ringkasan gagal jujur, tanpa kata sandi", r.text.includes("belum bisa saya buat") && !r.text.includes("kata sandi suara"));
+  check("memori gagal tetap tidak ada baris tersimpan", findMemory("+6281200000008") === null);
+  await say(s, "nggak usah");
+  process.env.GROQ_API_KEY = "dummy-test-key";
+
+  console.log("\n=== Validasi keluaran model ===");
+  const longReply = sanitizeReply(
+    "Satu kalimat pertama. Kalimat kedua di sini. Kalimat ketiga harus hilang. Kalimat keempat juga hilang.",
+    "id",
+    "perspective"
+  );
+  check("jawaban model maksimal dua kalimat", longReply === "Satu kalimat pertama. Kalimat kedua di sini.", longReply);
+  const medicalReply = sanitizeReply("Kamu depresi, minum obat ini 10 mg setiap hari.", "id", "perspective");
+  check("diagnosis dan obat diganti skrip aman", medicalReply.includes("nggak bisa mendiagnosis"), medicalReply);
+  const adviceReply = sanitizeReply("Sebaiknya kamu harus resign besok pagi.", "id", "listen");
+  check("nasihat di mode dengarkan diganti pantulan hangat", !adviceReply.includes("Sebaiknya") && adviceReply.includes("masih di sini"), adviceReply);
+  const perspectiveReply = sanitizeReply("Mungkin atasanmu juga sedang tertekan. Kedengarannya masuk akal nggak?", "id", "perspective");
+  check("perspektif pendek tetap lewat", perspectiveReply.includes("atasanmu"), perspectiveReply);
+
+  console.log("\n=== Riwayat dibatasi ===");
+  s = new Session("");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  s.history = Array.from({ length: 50 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `giliran lama ${i}` }));
+  r = await say(s, "cerita terbaru malam ini");
+  check("riwayat sesi maksimal 40 giliran", s.history.length <= MAX_HISTORY_TURNS && MAX_HISTORY_TURNS === 40, String(s.history.length));
+  check("giliran terbaru tetap ada di riwayat", JSON.stringify(s.history).includes("cerita terbaru"));
+
+  console.log("\n=== Ganti bahasa tanpa mengulang persetujuan ===");
+  s = new Session("");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "oke");
+  await say(s, "kasih perspektif");
+  check("mode perspektif sebelum ganti bahasa", s.mode === "perspective" && s.state === "venting");
+  r = await say(s, "ganti bahasa ke English");
+  check("ganti bahasa lanjut mode sama tanpa persetujuan ulang", r.switchLanguage === "en" && s.mode === "perspective" && s.state === "venting" && !r.text.includes("not a psychologist") && !r.text.includes("just listen, or"));
+  r = await say(s, "work was heavy today");
+  check("curhat lanjut dalam bahasa baru", r.lang === "en" && r.text.length > 0);
+  s = new Session("");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "oke");
+  r = await say(s, "cambiar idioma a español");
+  check("ganti bahasa saat pilih mode hanya tanya mode", r.switchLanguage === "es" && r.text.includes("solo te escuche") && !r.text.includes("no una psicóloga"));
+
+  console.log("\n=== Batas lunak dua puluh menit ===");
+  s = new Session("");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  s.startedAt = Date.now() - 19 * 60000;
+  r = await say(s, "masih cerita sedikit lagi");
+  check("peringatan menit delapan belas tetap ada", r.text.includes("agak lama"));
+  s.startedAt = Date.now() - 21 * 60000;
+  r = await say(s, "satu cerita lagi ya");
+  check("penutup lembut sesudah dua puluh menit", r.endCall === true && s.state === "ended" && r.text.includes("dua puluh menit") && !r.text.includes("rangkum"));
+  s = new Session("");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  await say(s, "saya pengen mati saja");
+  s.startedAt = Date.now() - 30 * 60000;
+  r = await say(s, "saya masih di sini");
+  check("krisis tidak dipotong batas waktu", r.endCall !== true && r.text.includes("nomor darurat"));
+
+  console.log("\n=== Galat sesi tidak menjatuhkan server ===");
+  const broken = { lang: "id", handle: async () => { throw new Error("ledakan uji"); } };
+  const apology = await handleSafely(broken, "cerita rahasia");
+  check("galat sesi dibalas maaf singkat bahasa penelepon", apology.lang === "id" && apology.text.includes("ada yang salah"));
+  const indexSource = fs.readFileSync("src/index.ts", "utf8");
+  check("server memakai batas galat sesi", indexSource.includes("handleSafely(session, text)"));
+
+  console.log("\n=== Skrip paket rapi ===");
+  const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+  check("dev membangun dulu tanpa ts-node", pkg.scripts.dev === "npm run build && node dist/index.js" && !JSON.stringify(pkg).includes("ts-node"));
+  check("test membangun dulu", pkg.scripts.test === "npm run build && node test/simulate.js");
 
   console.log(`\nHasil: ${passed} lolos, ${failed} gagal`);
   process.exit(failed ? 1 : 0);
