@@ -50,6 +50,37 @@ const NO: Record<Lang, RegExp> = {
   hi: /\b(nahi|nahin|ruk|band)\b|नहीं/i,
 };
 
+// Negation wins over yes. "Nggak oke" contains "oke" but means no,
+// and consent read from a negated sentence is not consent. Any
+// clear refusal or negation in the four languages is checked
+// first, at every yes/no point, before the yes patterns.
+const NEGATION: RegExp[] = [
+  /\b(no thanks|not okay|not ok|don'?t want|do not want|not now|never mind)\b/i,
+  /\b(nggak|enggak|ngga|tidak|jangan)\s+(oke|ok|mau|usah|perlu|dulu|jadi)\b/i,
+  /\b(nggak mau|tidak mau|nggak usah|tidak usah|nggak jadi|tidak jadi)\b/i,
+  /\b(no gracias|no quiero|no vale|ahora no|mejor no)\b/i,
+  /\b(nahi|nahin)\s+(chahiye|chahta|chahti|karna)\b/i,
+  /\b(nahin chahiye|nahi chahiye|abhi nahi|mat karo)\b/i,
+  /(नहीं चाहिए|अभी नहीं)/,
+];
+
+export type YesNo = "yes" | "no" | null;
+
+export function answerYesNo(lang: Lang, text: string): YesNo {
+  if (NEGATION.some((r) => r.test(text))) return "no";
+  if (NO[lang].test(text)) return "no";
+  if (YES[lang].test(text)) return "yes";
+  return null;
+}
+
+const CLOSING_WORDS =
+  /(selesai|finish|done|bye|goodbye|terminé|termine|khatam|cukup|udah dulu|sudah dulu|adios|adiós|alvida)/i;
+
+// Session history kept in process memory is bounded, so a long call
+// cannot grow without limit. The brain already only reads the last
+// turns; this caps what the session itself holds.
+export const MAX_HISTORY_TURNS = 40;
+
 const SKIP_PASSWORD: Record<Lang, RegExp> = {
   en: /\b(skip|no password|not now)\b/i,
   id: /\b(lewati|skip|tanpa kata sandi|nggak usah|tidak usah)\b/i,
@@ -59,10 +90,14 @@ const SKIP_PASSWORD: Record<Lang, RegExp> = {
 
 function detectLanguage(text: string): Lang | null {
   const t = text.toLowerCase();
-  if (/(indonesia|bahasa)/.test(t)) return "id";
+  // Order matters: "ganti bahasa ke English" mentions the word
+  // bahasa but asks for English, so named languages win over the
+  // bare word bahasa, which alone still means Indonesian.
+  if (/(indonesia)/.test(t)) return "id";
   if (/(español|espanol|spanish)/.test(t)) return "es";
   if (/(hindi|हिंदी|हिन्दी)/.test(t)) return "hi";
   if (/(english|inggris|inglés|ingles)/.test(t)) return "en";
+  if (/(bahasa)/.test(t)) return "id";
   return null;
 }
 
@@ -104,13 +139,24 @@ export class Session {
     return { text: SCRIPTS[this.lang][key], lang: this.lang, ...extra };
   }
 
+  private elapsedMinutes(): number {
+    return (Date.now() - this.startedAt) / 60000;
+  }
+
   private timeCheck(): string | null {
-    const minutes = (Date.now() - this.startedAt) / 60000;
+    const minutes = this.elapsedMinutes();
     if (minutes >= 18 && !this.warnedTime && !this.crisis) {
       this.warnedTime = true;
       return SCRIPTS[this.lang].timeWarn;
     }
     return null;
+  }
+
+  private pushHistory(turn: Turn): void {
+    this.history.push(turn);
+    if (this.history.length > MAX_HISTORY_TURNS) {
+      this.history = this.history.slice(-MAX_HISTORY_TURNS);
+    }
   }
 
   async handle(rawText: string): Promise<Reply> {
@@ -141,6 +187,19 @@ export class Session {
       return this.say("deleted");
     }
 
+    // Crisis lock. Once danger is detected the conversation never
+    // returns to the model for ordinary venting, and no summary or
+    // memory is offered. Every later turn gets a fixed safety
+    // script in the caller's language. Help and delete above still
+    // work, and a polite closing word ends the call safely.
+    if (this.crisis) {
+      if (CLOSING_WORDS.test(text)) {
+        this.state = "ended";
+        return this.say("crisisClosing", { endCall: true });
+      }
+      return this.say("crisisStay");
+    }
+
     // Mid-call language switch, only while venting or choosing mode.
     if (this.state === "venting" || this.state === "mode") {
       const wanted = detectLanguage(text);
@@ -150,8 +209,25 @@ export class Session {
         );
       if (wanted && wanted !== this.lang && asksSwitch) {
         this.lang = wanted;
+        // Consent was already given, so it is not repeated. While
+        // venting, the same mode continues in the new language.
+        // While still choosing a mode, only the mode question is
+        // asked again, in the new language.
+        if (this.state === "mode") {
+          return {
+            text: SCRIPTS[this.lang].languageSwitched + " " + SCRIPTS[this.lang].modeAsk,
+            lang: this.lang,
+            switchLanguage: this.lang,
+          };
+        }
+        const modeKey =
+          this.mode === "listen"
+            ? "modeListen"
+            : this.mode === "perspective"
+              ? "modePerspective"
+              : "modeStep";
         return {
-          text: SCRIPTS[this.lang].consent + " " + SCRIPTS[this.lang].modeAsk,
+          text: SCRIPTS[this.lang].languageSwitched + " " + SCRIPTS[this.lang][modeKey],
           lang: this.lang,
           switchLanguage: this.lang,
         };
@@ -171,13 +247,13 @@ export class Session {
         this.night = true;
         return this.say("nightOn");
       }
-      if (this.night && YES[this.lang].test(text) && text.length < 40 && /(napas|breath|respir|saans|ya|yes|sí|haan)/i.test(text)) {
+      if (this.night && answerYesNo(this.lang, text) === "yes" && text.length < 40 && /(napas|breath|respir|saans|ya|yes|sí|haan)/i.test(text)) {
         return this.say("breathe");
       }
       if (/(berhenti|stop|alto|ruk)/i.test(text) && this.night && text.length < 40) {
         return this.say("breatheStop");
       }
-      if (/(selesai|finish|done|terminé|termine|khatam|cukup)/i.test(text) && this.state === "venting") {
+      if (CLOSING_WORDS.test(text) && this.state === "venting") {
         return this.beginClosing();
       }
     }
@@ -199,7 +275,10 @@ export class Session {
       }
       case "returning": {
         const t = text.toLowerCase();
-        if (/(lanjut|continue|continuar|aage|pichhli)/.test(t)) {
+        if (
+          answerYesNo(this.lang, text) !== "no" &&
+          /(lanjut|continue|continuar|aage|pichhli)/.test(t)
+        ) {
           if (this.memory?.passwordHash) {
             this.state = "password";
             return this.say("passwordAsk");
@@ -238,11 +317,12 @@ export class Session {
         };
       }
       case "consent": {
-        if (YES[this.lang].test(text)) {
+        const answer = answerYesNo(this.lang, text);
+        if (answer === "yes") {
           this.state = "mode";
           return this.say("modeAsk");
         }
-        if (NO[this.lang].test(text)) {
+        if (answer === "no") {
           this.state = "ended";
           return this.say("consentNo", { endCall: true });
         }
@@ -267,7 +347,14 @@ export class Session {
       }
       case "venting": {
         if (!text) return this.say("stillHere");
-        this.history.push({ role: "user", content: text });
+        // Soft twenty-minute limit. Crisis never reaches this
+        // branch because the crisis lock above handles every turn,
+        // so a crisis is never cut off by the clock.
+        if (this.elapsedMinutes() >= 20 && !this.crisis) {
+          this.state = "ended";
+          return this.say("timeClose", { endCall: true });
+        }
+        this.pushHistory({ role: "user", content: text });
         const memorySummary =
           this.memory && this.memoryConsent !== false ? this.memory.summary : undefined;
         const { text: reply } = await askBrain(
@@ -277,17 +364,27 @@ export class Session {
           this.history,
           memorySummary
         );
-        this.history.push({ role: "assistant", content: reply });
+        this.pushHistory({ role: "assistant", content: reply });
         const warn = this.timeCheck();
         return { text: warn ? warn + " " + reply : reply, lang: this.lang };
       }
       case "summaryAsk": {
-        if (YES[this.lang].test(text) && !this.crisis) {
+        if (answerYesNo(this.lang, text) === "yes" && !this.crisis) {
           this.pendingSummary = await summarize(this.lang, this.history);
+          if (!this.pendingSummary?.summary) {
+            // Honest failure: no empty summary is kept, no memory
+            // is offered on top of it, and nothing is saved.
+            this.pendingSummary = null;
+            this.memoryConsent = false;
+            this.state = "professionalAsk";
+            return {
+              text: SCRIPTS[this.lang].summaryFailed + " " + SCRIPTS[this.lang].professionalAsk,
+              lang: this.lang,
+            };
+          }
           this.state = "memoryAsk";
-          const summaryText = this.pendingSummary?.summary || "";
           return {
-            text: (summaryText ? summaryText + " " : "") + SCRIPTS[this.lang].memoryAsk,
+            text: this.pendingSummary.summary + " " + SCRIPTS[this.lang].memoryAsk,
             lang: this.lang,
           };
         }
@@ -295,11 +392,20 @@ export class Session {
         return this.say("memoryAsk");
       }
       case "memoryAsk": {
-        const wantsMemory = YES[this.lang].test(text) && !NO[this.lang].test(text);
+        const wantsMemory = answerYesNo(this.lang, text) === "yes";
         this.memoryConsent = wantsMemory;
         if (wantsMemory && this.callerNumber) {
-          if (!this.pendingSummary) {
+          if (!this.pendingSummary?.summary) {
             this.pendingSummary = await summarize(this.lang, this.history);
+          }
+          if (!this.pendingSummary?.summary) {
+            this.pendingSummary = null;
+            this.memoryConsent = false;
+            this.state = "professionalAsk";
+            return {
+              text: SCRIPTS[this.lang].summaryFailed + " " + SCRIPTS[this.lang].professionalAsk,
+              lang: this.lang,
+            };
           }
           // Optional voice password guards the saved story next time.
           this.state = "passwordSet";
@@ -313,6 +419,15 @@ export class Session {
         return { text: ack + " " + SCRIPTS[this.lang].professionalAsk, lang: this.lang };
       }
       case "passwordSet": {
+        if (!this.pendingSummary?.summary) {
+          this.pendingSummary = null;
+          this.memoryConsent = false;
+          this.state = "professionalAsk";
+          return {
+            text: SCRIPTS[this.lang].summaryFailed + " " + SCRIPTS[this.lang].professionalAsk,
+            lang: this.lang,
+          };
+        }
         // The spoken password is only ever stored as a hash. It is
         // never added to history and never logged.
         let ack: string;
@@ -326,8 +441,8 @@ export class Session {
         saveMemory({
           numberHash: hashNumber(this.callerNumber),
           lang: this.lang,
-          summary: this.pendingSummary?.summary || "",
-          mood: this.pendingSummary?.mood || "",
+          summary: this.pendingSummary.summary,
+          mood: this.pendingSummary.mood || "",
           passwordHash: this.passwordSet,
         });
         this.state = "professionalAsk";
@@ -365,5 +480,21 @@ export class Session {
     }
     this.state = "summaryAsk";
     return this.say("summaryAsk");
+  }
+}
+
+// Error boundary for the server. A failure inside one session must
+// never take the server down or leak conversation content into
+// logs. The caller hears a short fixed apology in their language.
+export async function handleSafely(
+  session: Pick<Session, "handle" | "lang">,
+  text: string
+): Promise<Reply> {
+  try {
+    return await session.handle(text);
+  } catch (err: any) {
+    console.log(`session error ${err?.name || "unknown"}`);
+    const lang = session.lang || "en";
+    return { text: SCRIPTS[lang].errorApology, lang };
   }
 }
