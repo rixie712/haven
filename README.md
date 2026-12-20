@@ -158,7 +158,14 @@ the caller phone number; the server keeps the caller mapping in a
 one-time in-memory handoff that expires after two minutes, so run a
 single server instance unless that registry moves to shared
 storage. Interrupted turns cancel the model request and are not
-committed to conversation history. Terminate TLS at a trusted
+committed to conversation history. The relay WebSocket caps message
+size at 16 KiB by default (`HAVEN_WS_MAX_PAYLOAD_BYTES`), disables
+per-message compression, and ignores relay messages that are not
+JSON objects or prompts whose text is not a non-empty string.
+Memory JSON is validated row by row at runtime before use, invalid
+data follows the quarantine path instead of being trusted, and
+existing memory files are tightened to mode `0600` where the
+platform permits. Terminate TLS at a trusted
 proxy, set `HAVEN_PUBLIC_HOST` to the exact public hostname, and
 make sure the proxy does not log query strings on `/relay`: the
 token is temporary, but it is still a bearer credential. Local runs
@@ -183,8 +190,9 @@ timeouts, scrypt password hashing with legacy hash upgrade,
 politeness and negation parsing, negated closing words, language
 switching in every state, the skip-password warning, chained
 proxy headers, dangerous model output, expanded danger detection,
-mood and summary limits, concurrent memory saves, and the relay
-idle timeout. No phone and no Twilio credit needed.
+mood and summary limits, concurrent memory saves, the relay
+idle timeout, relay payload and message-shape limits, and memory
+row validation. No phone and no Twilio credit needed.
 
 ## License
 
