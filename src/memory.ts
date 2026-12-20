@@ -84,10 +84,19 @@ export function verifyPassword(password: string, stored: string): boolean {
   }
   const parts = stored.split("$");
   if (parts.length !== 6) return false;
-  const [, n, r, p, saltB64, hashB64] = parts;
+  const [, nRaw, rRaw, pRaw, saltB64, hashB64] = parts;
+  // Never trust cost parameters loaded from a writable JSON file.
+  const n = Number(nRaw);
+  const r = Number(rRaw);
+  const p = Number(pRaw);
+  if (!Number.isInteger(n) || n < 16384 || n > 32768 || (n & (n - 1)) !== 0) return false;
+  if (!Number.isInteger(r) || r < 1 || r > 16) return false;
+  if (!Number.isInteger(p) || p < 1 || p > 4) return false;
   try {
+    const salt = Buffer.from(saltB64, "base64");
     const expected = Buffer.from(hashB64, "base64");
-    const derived = scryptSync(normalized, Buffer.from(saltB64, "base64"), expected.length, {
+    if (salt.length !== 16 || expected.length !== SCRYPT_KEYLEN) return false;
+    const derived = scryptSync(normalized, salt, expected.length, {
       N: Number(n),
       r: Number(r),
       p: Number(p),
