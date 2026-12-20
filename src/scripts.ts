@@ -53,6 +53,7 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
       "Before we finish, would you like a short summary of how tonight felt?",
     professionalAsk:
       "One gentle question. Do you feel you might need professional help after tonight? There is no pressure either way.",
+    professionalUnsure: "That is okay. You do not have to decide tonight; you can speak with a qualified professional whenever you feel ready.",
     closing:
       "Thank you for trusting me with your story tonight. Take care of yourself. You can call Haven again whenever you need a place to be heard.",
     timeWarn:
@@ -117,6 +118,7 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
       "Sebelum selesai, mau saya rangkum sedikit perasaanmu malam ini?",
     professionalAsk:
       "Satu pertanyaan pelan saja. Habis malam ini, kamu merasa butuh bantuan profesional nggak? Nggak ada paksaan ya.",
+    professionalUnsure: "Nggak apa-apa kalau belum yakin. Kamu nggak harus memutuskan malam ini; bantuan profesional tetap tersedia kapan pun kamu siap.",
     closing:
       "Makasih sudah percaya cerita malam ini. Jaga diri ya. Kapan pun butuh tempat didengar, telepon Haven lagi saja.",
     timeWarn:
@@ -181,6 +183,7 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
       "Antes de terminar, ¿quieres un resumen corto de cómo se sintió esta noche?",
     professionalAsk:
       "Una pregunta suave. ¿Sientes que podrías necesitar ayuda profesional después de esta noche? Sin ninguna presión.",
+    professionalUnsure: "Está bien si no estás seguro. No tienes que decidirlo esta noche; puedes hablar con un profesional cuando te sientas preparado.",
     closing:
       "Gracias por confiarme tu historia esta noche. Cuídate. Puedes llamar a Haven cuando necesites un lugar donde ser escuchado.",
     timeWarn:
@@ -245,6 +248,7 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
       "Khatam karne se pehle, kya aap chahte hain main aaj raat ke ehsaas ka chhota sa summary doon?",
     professionalAsk:
       "Ek halka sa sawaal. Kya aapko lagta hai aaj raat ke baad peshevar madad ki zaroorat ho sakti hai? Koi dabaav nahi hai.",
+    professionalUnsure: "Koi baat nahi agar aap abhi nishchit nahi hain. Aaj raat faisla zaroori nahi; jab taiyar hon, kisi peshevar se baat kar sakte hain.",
     closing:
       "Aaj raat apni baat par bharosa karne ke liye shukriya. Apna khayal rakhiye. Jab bhi sune jaane ki jagah chahiye, Haven ko phir phone kijiye.",
     timeWarn:
