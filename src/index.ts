@@ -1,0 +1,124 @@
+// Haven server. Two doors:
+// 1. POST /voice  - Twilio calls this when the phone rings. We answer
+//    with TwiML that connects the call to Conversation Relay.
+// 2. WS   /relay  - Conversation Relay streams caller speech as text;
+//    we reply with text for Twilio to speak.
+// GET /health answers "ok" so hosting checks pass.
+// No recording is requested anywhere. Logs carry no venting content.
+
+// Load a local .env file if present (hosting panels without custom
+// environment variables). Values never leave this process.
+import { readFileSync } from "fs";
+try {
+  for (const line of readFileSync("haven.env", "utf8").split("\n")) {
+    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
+  }
+} catch {}
+
+import { createServer } from "http";
+import { WebSocketServer, WebSocket } from "ws";
+import { Session } from "./session";
+import { LANG_CODES, type Lang } from "./scripts";
+
+const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 8080);
+const PUBLIC_HOST = process.env.HAVEN_PUBLIC_HOST || "";
+
+function escapeXml(s: string): string {
+  return s.replace(/[<>&'"]/g, (c) =>
+    ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" })[c] as string
+  );
+}
+
+function twiml(host: string, caller: string): string {
+  const wsUrl = `wss://${host}/relay?from=${encodeURIComponent(caller)}`;
+  const languages = (Object.keys(LANG_CODES) as Lang[])
+    .map((l) => `      <Language code="${LANG_CODES[l]}" />`)
+    .join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  <Connect>
+    <ConversationRelay url="${escapeXml(wsUrl)}" language="en-US" interruptible="true">
+${languages}
+    </ConversationRelay>
+  </Connect>
+</Response>`;
+}
+
+const server = createServer((req, res) => {
+  const url = new URL(req.url || "/", "http://localhost");
+  if (url.pathname === "/health") {
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.end("ok");
+    return;
+  }
+  if (url.pathname === "/voice" && (req.method === "POST" || req.method === "GET")) {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      const params = new URLSearchParams(body);
+      const caller = params.get("From") || url.searchParams.get("From") || "";
+      const host = PUBLIC_HOST || req.headers.host || "localhost";
+      res.writeHead(200, { "Content-Type": "text/xml" });
+      res.end(twiml(host, caller));
+    });
+    return;
+  }
+  res.writeHead(404, { "Content-Type": "text/plain" });
+  res.end("not found");
+});
+
+const wss = new WebSocketServer({ server, path: "/relay" });
+
+wss.on("connection", (ws: WebSocket, req) => {
+  const url = new URL(req.url || "/", "http://localhost");
+  const caller = url.searchParams.get("from") || "";
+  const session = new Session(caller);
+  let currentLang: Lang = "en";
+
+  const send = (obj: unknown) => {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+  };
+
+  const speak = (text: string, lang: Lang, last = true) => {
+    if (lang !== currentLang) {
+      currentLang = lang;
+      send({ type: "language", ttsLanguage: LANG_CODES[lang], transcriptionLanguage: LANG_CODES[lang] });
+    }
+    send({ type: "text", token: text, last });
+  };
+
+  ws.on("message", async (raw) => {
+    let msg: any;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+    if (msg.type === "setup") {
+      const opening = session.opening();
+      speak(opening.text, opening.lang);
+      return;
+    }
+    if (msg.type === "prompt") {
+      const text = String(msg.voicePrompt || "");
+      const reply = await session.handle(text);
+      speak(reply.text, reply.lang);
+      if (reply.endCall) {
+        setTimeout(() => {
+          send({ type: "end" });
+          ws.close();
+        }, 4000);
+      }
+      return;
+    }
+    if (msg.type === "interrupt") {
+      // Caller talked over Alea. Nothing to undo; next prompt continues.
+      return;
+    }
+  });
+});
+
+server.listen(PORT, () => {
+  console.log(`Haven listening on port ${PORT}`);
+});
