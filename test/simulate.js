@@ -252,12 +252,14 @@ async function say(session, text) {
   check("tanda tangan Twilio benar diterima", validateTwilioSignature(dummyToken, goodSig, voiceUrl, params) === true);
   check("tanda tangan Twilio salah ditolak", validateTwilioSignature(dummyToken, "salah", voiceUrl, params) === false);
   const relaySecret = "dummy-relay-secret-for-test";
-  const relayToken = makeRelayToken(relaySecret, "+6281200000009");
-  check("token relay benar diterima", verifyRelayToken(relaySecret, relayToken, "+6281200000009") === true);
-  check("token relay nomor lain ditolak", verifyRelayToken(relaySecret, relayToken, "+6281200000010") === false);
-  const expired = makeRelayToken(relaySecret, "+6281200000009", Date.now() - 10 * 60 * 1000);
-  check("token relay kedaluwarsa ditolak", verifyRelayToken(relaySecret, expired, "+6281200000009") === false);
-  check("token relay rusak ditolak", verifyRelayToken(relaySecret, relayToken + "x", "+6281200000009") === false);
+  const relaySessionId = crypto.randomUUID();
+  const relayToken = makeRelayToken(relaySecret, relaySessionId);
+  check("token relay valid mengembalikan session ID", verifyRelayToken(relaySecret, relayToken) === relaySessionId);
+  check("token relay rusak ditolak", verifyRelayToken(relaySecret, relayToken + "x") === null);
+  const expired = makeRelayToken(relaySecret, relaySessionId, Date.now() - 10 * 60 * 1000);
+  check("token relay kedaluwarsa ditolak", verifyRelayToken(relaySecret, expired) === null);
+  const relayPayload = Buffer.from(relayToken.split(".")[0], "base64url").toString("utf8");
+  check("token relay tidak membawa nomor telepon", !relayPayload.includes("62812") && !relayPayload.includes("from"), relayPayload);
 
   console.log("\n=== Hapus membersihkan sesi ===");
   s = new Session("+6281200000003");
@@ -457,17 +459,18 @@ async function say(session, text) {
 
   console.log("\n=== Salt dan token wajib di mode publik ===");
   check("mode lokal tanpa host publik boleh", publicConfigErrors({}).length === 0);
+  check("production tanpa host ditolak", publicConfigErrors({ NODE_ENV: "production" }).length >= 1);
   check(
     "host publik dengan salt bawaan ditolak",
-    publicConfigErrors({ HAVEN_PUBLIC_HOST: "example.test", HAVEN_MEMORY_SALT: "haven-dev-salt-change-me", TWILIO_AUTH_TOKEN: "x", HAVEN_RELAY_SECRET: "y" }).length === 1
+    publicConfigErrors({ HAVEN_PUBLIC_HOST: "example.test", HAVEN_MEMORY_SALT: "haven-dev-salt-change-me", TWILIO_AUTH_TOKEN: "x", HAVEN_RELAY_SECRET: "relay-secret-yang-panjang-minimal-32-karakter" }).length === 1
   );
   check(
     "host publik tanpa token ditolak",
-    publicConfigErrors({ HAVEN_PUBLIC_HOST: "example.test", HAVEN_MEMORY_SALT: "rahasia-uji", TWILIO_AUTH_TOKEN: "", HAVEN_RELAY_SECRET: "" }).length === 2
+    publicConfigErrors({ HAVEN_PUBLIC_HOST: "example.test", HAVEN_MEMORY_SALT: "rahasia-uji-yang-panjang-minimal-32-karakter", TWILIO_AUTH_TOKEN: "", HAVEN_RELAY_SECRET: "" }).length === 2
   );
   check(
     "host publik lengkap diterima",
-    publicConfigErrors({ HAVEN_PUBLIC_HOST: "example.test", HAVEN_MEMORY_SALT: "rahasia-uji", TWILIO_AUTH_TOKEN: "x", HAVEN_RELAY_SECRET: "y" }).length === 0
+    publicConfigErrors({ HAVEN_PUBLIC_HOST: "example.test", HAVEN_MEMORY_SALT: "rahasia-uji-yang-panjang-minimal-32-karakter", TWILIO_AUTH_TOKEN: "x", HAVEN_RELAY_SECRET: "relay-secret-yang-panjang-minimal-32-karakter" }).length === 0
   );
   const refused = spawnSync(process.execPath, [path.join(process.cwd(), "dist/index.js")], {
     cwd: os.tmpdir(),
@@ -532,6 +535,12 @@ async function say(session, text) {
   check("nasihat di mode dengarkan diganti pantulan hangat", !adviceReply.includes("Sebaiknya") && adviceReply.includes("masih di sini"), adviceReply);
   const perspectiveReply = sanitizeReply("Mungkin atasanmu juga sedang tertekan. Kedengarannya masuk akal nggak?", "id", "perspective");
   check("perspektif pendek tetap lewat", perspectiveReply.includes("atasanmu"), perspectiveReply);
+  const stepReply = sanitizeReply(
+    "Minum air pelan-pelan dulu. Habis itu cuci muka. Lalu duduk sebentar.",
+    "id",
+    "step"
+  );
+  check("mode langkah kecil maksimal satu kalimat", stepReply === "Minum air pelan-pelan dulu.", stepReply);
 
   console.log("\n=== Riwayat dibatasi ===");
   s = new Session("");
@@ -543,6 +552,12 @@ async function say(session, text) {
   r = await say(s, "cerita terbaru malam ini");
   check("riwayat sesi maksimal 40 giliran", s.history.length <= MAX_HISTORY_TURNS && MAX_HISTORY_TURNS === 40, String(s.history.length));
   check("giliran terbaru tetap ada di riwayat", JSON.stringify(s.history).includes("cerita terbaru"));
+  const historyBeforeCancel = JSON.stringify(s.history);
+  r = await s.handle("ucapan yang disela di tengah jalan", AbortSignal.abort());
+  check(
+    "giliran dibatalkan tidak masuk riwayat",
+    r.text === "" && JSON.stringify(s.history) === historyBeforeCancel
+  );
 
   console.log("\n=== Ganti bahasa tanpa mengulang persetujuan ===");
   s = new Session("");
@@ -620,7 +635,7 @@ async function say(session, text) {
   const apology = await handleSafely(broken, "cerita rahasia");
   check("galat sesi dibalas maaf singkat bahasa penelepon", apology.lang === "id" && apology.text.includes("ada yang salah"));
   const indexSource = fs.readFileSync("src/index.ts", "utf8");
-  check("server memakai batas galat sesi", indexSource.includes("handleSafely(session, text)"));
+  check("server memakai batas galat sesi", indexSource.includes("handleSafely(session, text, controller.signal)"));
 
   console.log("\n=== Skrip paket rapi ===");
   const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
