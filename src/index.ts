@@ -18,17 +18,28 @@ try {
 
 import { createServer } from "http";
 import { WebSocketServer, WebSocket } from "ws";
-import { Session } from "./session";
+import { Session, handleSafely } from "./session";
 import { LANG_CODES, type Lang } from "./scripts";
 import { validateTwilioSignature, makeRelayToken, verifyRelayToken } from "./security";
 import { ReplyGate } from "./generation";
+import { publicConfigErrors } from "./config";
 
 const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 8080);
 const PUBLIC_HOST = process.env.HAVEN_PUBLIC_HOST || "";
 // Origin checks. Both stay off while unset so local tests and demos
-// keep working; both MUST be set before a public number opens.
+// keep working. In public mode the config guard below refuses to
+// start unless both are set and the memory salt is private.
 const TWILIO_AUTH_TOKEN = process.env.TWILIO_AUTH_TOKEN || "";
 const RELAY_SECRET = process.env.HAVEN_RELAY_SECRET || "";
+
+// Public mode refuses to start half-armed. With a public host set,
+// the memory salt must be private and both origin checks must be
+// on. Local runs without a public host keep working for tests.
+const configErrors = publicConfigErrors(process.env);
+if (configErrors.length) {
+  for (const error of configErrors) console.error(`Haven config: ${error}`);
+  process.exit(1);
+}
 
 function escapeXml(s: string): string {
   return s.replace(/[<>&'"]/g, (c) =>
@@ -137,7 +148,7 @@ wss.on("connection", (ws: WebSocket, req) => {
     if (msg.type === "prompt") {
       const text = String(msg.voicePrompt || "");
       const generation = gate.begin();
-      const reply = await session.handle(text);
+      const reply = await handleSafely(session, text);
       // Caller interrupted or spoke again while this reply was being
       // written. The stale reply is dropped, never spoken.
       if (!gate.isCurrent(generation)) return;
