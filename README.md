@@ -81,6 +81,21 @@ Agent, on Twilio Conversation Relay.
   transcription punctuation and stretched letters. A clear
   statement of not wanting to die is not treated as danger
   unless a plan or means is also mentioned.
+- **Tone-aware replies.** Haven makes a small, local, transient
+  guess at the tone of each venting utterance from transcript
+  wording and turn tempo: emotion words in the four languages,
+  exclamation and question marks, capitalization, repetition,
+  sentence length, ellipses, and the pause before the turn. The
+  result is only a reply-style category, tense, quiet and heavy,
+  flat or tired, or neutral. Tense wording gets shorter, slower
+  sentences; quiet wording gets gentle reflection and room; flat
+  wording gets warmth and one easy invitation. This is not emotion
+  recognition from raw audio and it is not a diagnosis. The guess
+  is never announced to the caller, never added to conversation
+  history, and never stored in memory. It uses no extra model call,
+  so it adds no meaningful latency. Safety scripts, crisis lock,
+  consent, and the chosen mode always win over tone, and listen-only
+  mode still gives no advice.
 - **Night mode.** Softer and slower, shorter sentences, fewer
   questions, a silent-companion option, and guided slow breathing
   together, only with permission.
@@ -119,7 +134,9 @@ The closing summary is sent to the same providers only after the
 caller agrees to a summary, and it is stored only after the
 caller separately agrees to memory. Declining either means no
 summary is created or kept. Haven itself records no audio and
-stores no transcript.
+stores no transcript. The transient tone guess is computed locally
+from the current transcript and turn pause, used only to shape that
+one reply, and is not sent as a label or kept afterwards.
 
 ## Run it
 
@@ -197,7 +214,9 @@ idle timeout, relay payload and message-shape limits, memory
 row validation, delete before language choice, negated danger
 and delete commands, Devanagari closing words, the twenty-minute
 limit outside venting, one-question replies, summary injection
-rejection, consent-required memory saves, and HMAC caller keys. No phone and no Twilio credit needed.
+rejection, consent-required memory saves, HMAC caller keys, the
+warm consent opening in all four languages, and transient tone
+mapping that cannot override safety or enter memory. No phone and no Twilio credit needed.
 
 ## License
 
