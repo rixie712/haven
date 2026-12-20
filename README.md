@@ -39,7 +39,10 @@ Agent, on Twilio Conversation Relay.
   greeted neutrally, old content is never mentioned before the
   caller chooses to continue, and an optional self-chosen voice
   password can guard the old story. The password is only ever
-  stored as a hash. Saying "delete" removes it.
+  stored as a scrypt hash with a unique salt. Saying "delete"
+  removes the stored memory and clears the current session's
+  history too, so nothing from before the delete is sent to the
+  model afterwards.
 - **End-of-call summary.** Offered, never forced, skipped during
   crisis, and saved only if the caller says so.
 - **Safety first.** Danger, self-harm, ongoing violence, medical
@@ -63,7 +66,12 @@ Agent, on Twilio Conversation Relay.
 - `GET /health` is a simple health check.
 - The brain is an LLM reached through environment variables, with
   fallbacks. Safety and consent checks run in code before the
-  model is ever called.
+  model is ever called. Each provider has a short phone latency
+  budget, six seconds for the primary and four for each backup, so
+  a hanging provider can never leave the caller in long silence.
+- Interruption is respected. If the caller talks over Alea, any
+  reply still being written for the interrupted utterance is
+  dropped instead of spoken late.
 
 ## Run it
 
@@ -108,8 +116,10 @@ npm test
 A text simulation of the full flow in Indonesian, English, Spanish,
 and Hindi, covering the three modes, fail-closed consent, consent
 memory with the optional voice password, the returning-caller
-greeting, help and delete keywords, the safety scripts, and the
-request-origin checks. No phone and no Twilio credit needed.
+greeting, help and delete keywords including session clearing, the
+safety scripts, the request-origin checks, the interruption gate,
+provider timeouts, and scrypt password hashing with legacy hash
+upgrade. No phone and no Twilio credit needed.
 
 ## License
 
