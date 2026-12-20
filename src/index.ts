@@ -72,10 +72,20 @@ const server = createServer((req, res) => {
     res.end("ok");
     return;
   }
-  if (url.pathname === "/voice" && (req.method === "POST" || req.method === "GET")) {
+  if (url.pathname === "/voice" && req.method === "POST") {
     let body = "";
-    req.on("data", (chunk) => (body += chunk));
+    let tooLarge = false;
+    req.on("data", (chunk) => {
+      body += chunk;
+      if (body.length > 65536) {
+        tooLarge = true;
+        res.writeHead(413, { "Content-Type": "text/plain" });
+        res.end("payload too large");
+        req.destroy();
+      }
+    });
     req.on("end", () => {
+      if (tooLarge) return;
       const params = new URLSearchParams(body);
       const caller = params.get("From") || url.searchParams.get("From") || "";
       const host = PUBLIC_HOST || req.headers.host || "localhost";
@@ -119,6 +129,8 @@ wss.on("connection", (ws: WebSocket, req) => {
   const caller = url.searchParams.get("from") || "";
   const session = new Session(caller);
   const gate = new ReplyGate();
+  // Serialize state-machine mutations. A newer prompt invalidates queued older prompts.
+  let messageQueue = Promise.resolve();
   let currentLang: Lang = "en";
 
   const send = (obj: unknown) => {
@@ -133,7 +145,7 @@ wss.on("connection", (ws: WebSocket, req) => {
     send({ type: "text", token: text, last });
   };
 
-  ws.on("message", async (raw) => {
+  ws.on("message", (raw) => {
     let msg: any;
     try {
       msg = JSON.parse(raw.toString());
@@ -146,20 +158,24 @@ wss.on("connection", (ws: WebSocket, req) => {
       return;
     }
     if (msg.type === "prompt") {
-      const text = String(msg.voicePrompt || "");
+      const text = String(msg.voicePrompt || "").slice(0, 8000);
       const generation = gate.begin();
-      const reply = await handleSafely(session, text);
-      // Caller interrupted or spoke again while this reply was being
-      // written. The stale reply is dropped, never spoken.
-      if (!gate.isCurrent(generation)) return;
-      speak(reply.text, reply.lang);
-      if (reply.endCall) {
-        setTimeout(() => {
-          if (!gate.isCurrent(generation)) return;
-          send({ type: "end" });
-          ws.close();
-        }, 4000);
-      }
+      messageQueue = messageQueue.then(async () => {
+        // Skip prompts superseded before their turn began.
+        if (!gate.isCurrent(generation) || ws.readyState !== WebSocket.OPEN) return;
+        const reply = await handleSafely(session, text);
+        if (!gate.isCurrent(generation) || ws.readyState !== WebSocket.OPEN) return;
+        speak(reply.text, reply.lang);
+        if (reply.endCall) {
+          setTimeout(() => {
+            if (!gate.isCurrent(generation)) return;
+            send({ type: "end" });
+            ws.close();
+          }, 4000);
+        }
+      }).catch(() => {
+        if (ws.readyState === WebSocket.OPEN) speak("Sorry, something went wrong. I am still here.", currentLang);
+      });
       return;
     }
     if (msg.type === "interrupt") {
