@@ -36,6 +36,9 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
       "If you like, say a short voice password now, so only you can open this story next time. Or say skip.",
     passwordSet: "Done, your voice password is saved safely.",
     passwordSkipped: "Alright, no voice password.",
+    passwordSkipWarning:
+      "One warning first. Without a voice password, anyone holding this phone number could open the old story next time. Continue without a password?",
+    summaryRetry: "Sorry, I did not catch that. Would you like a short summary of how tonight felt?",
     memoryAsk:
       "Would you like me to remember tonight's story for next time, or keep tonight just between us and forget it?",
     memoryYes: "Alright, I will keep only a short summary and your mood.",
@@ -101,6 +104,9 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
       "Kalau mau, sebutkan kata sandi suara pendek sekarang, biar cuma kamu yang bisa membuka cerita ini nanti. Atau bilang lewati.",
     passwordSet: "Sudah, kata sandi suaramu tersimpan aman.",
     passwordSkipped: "Oke, tanpa kata sandi suara.",
+    passwordSkipWarning:
+      "Satu peringatan dulu ya. Tanpa kata sandi suara, siapa pun yang memegang nomor telepon ini bisa membuka cerita lama nanti. Lanjut tanpa kata sandi?",
+    summaryRetry: "Maaf, tadi kurang jelas. Mau saya rangkum sedikit perasaanmu malam ini?",
     memoryAsk:
       "Ceritamu malam ini mau saya ingat buat besok, atau malam ini saja bebas dan nggak disimpan?",
     memoryYes: "Oke, yang saya simpan cuma ringkasan pendek dan suasana hatimu.",
@@ -166,6 +172,9 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
       "Si quieres, di ahora una contraseña de voz corta, para que solo tú puedas abrir esta historia la próxima vez. O di omitir.",
     passwordSet: "Listo, tu contraseña de voz está guardada de forma segura.",
     passwordSkipped: "Está bien, sin contraseña de voz.",
+    passwordSkipWarning:
+      "Una advertencia primero. Sin contraseña de voz, cualquiera que tenga este número de teléfono podría abrir la historia anterior la próxima vez. ¿Continuar sin contraseña?",
+    summaryRetry: "Perdón, no lo entendí bien. ¿Quieres un resumen corto de cómo se sintió esta noche?",
     memoryAsk:
       "¿Quieres que recuerde lo de esta noche para la próxima vez, o prefieres que esta noche quede solo entre nosotros y se olvide?",
     memoryYes: "Está bien, guardaré solo un resumen corto y tu estado de ánimo.",
@@ -231,6 +240,9 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
       "Agar aap chahein, to ab ek chhota voice password boliye, taaki agli baar sirf aap hi yeh baat khol sakein. Ya chhodiye keh dijiye.",
     passwordSet: "Ho gaya, aapka voice password surakshit save ho gaya.",
     passwordSkipped: "Theek hai, bina voice password ke.",
+    passwordSkipWarning:
+      "Pehle ek chetaavni. Bina voice password ke, jiske paas bhi yeh phone number hoga woh agli baar purani baat khol sakta hai. Kya bina password ke aage badhein?",
+    summaryRetry: "Maaf kijiye, samajh nahi aaya. Kya aap chahte hain main aaj raat ke ehsaas ka chhota sa summary doon?",
     memoryAsk:
       "Kya aap chahte hain main aaj raat ki baat agli baar ke liye yaad rakhoon, ya aaj raat sirf hum dono ke beech rahe aur bhool jaayein?",
     memoryYes: "Theek hai, main sirf chhota sa summary aur aapka mood rakhoongi.",
