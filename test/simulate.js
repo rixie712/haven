@@ -397,6 +397,20 @@ async function say(session, text) {
   for (const f of backups) {
     try { fs.unlinkSync(`data/${f}`); } catch {}
   }
+  // Valid JSON with an invalid row shape is quarantined the same way,
+  // never trusted through a type cast.
+  fs.writeFileSync(
+    "data/test-memory.json",
+    JSON.stringify([{ numberHash: "bukan-hash", lang: "xx", summary: 42 }])
+  );
+  check("baris memori tidak sah dibaca sebagai kosong", findMemory("+6281200000005") === null);
+  const schemaBackups = fs
+    .readdirSync("data")
+    .filter((f) => f.startsWith("test-memory.json.corrupt-"));
+  check("baris memori tidak sah disimpan sebagai cadangan", schemaBackups.length === 1);
+  for (const f of schemaBackups) {
+    try { fs.unlinkSync(`data/${f}`); } catch {}
+  }
 
 
   console.log("\n=== Krisis terkunci ===");
@@ -798,6 +812,10 @@ async function say(session, text) {
   const indexSource2 = fs.readFileSync("src/index.ts", "utf8");
   check("server punya batas diam dan durasi relay",
     indexSource2.includes("HAVEN_WS_IDLE_MS") && indexSource2.includes("HAVEN_WS_MAX_MS") && indexSource2.includes("armIdleTimer"));
+  check("relay punya batas ukuran pesan dan validasi bentuk pesan",
+    indexSource2.includes("HAVEN_WS_MAX_PAYLOAD_BYTES") && indexSource2.includes("maxPayload") &&
+    indexSource2.includes("perMessageDeflate: false") &&
+    indexSource2.includes('typeof message.voicePrompt !== "string"'));
   const { spawn } = require("child_process");
   const WebSocket = require("ws");
   const wsPort = 18000 + Math.floor(Math.random() * 2000);
