@@ -20,9 +20,14 @@ import { createServer } from "http";
 import { WebSocketServer, WebSocket } from "ws";
 import { Session } from "./session";
 import { LANG_CODES, type Lang } from "./scripts";
+import { validateTwilioSignature, makeRelayToken, verifyRelayToken } from "./security";
 
 const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 8080);
 const PUBLIC_HOST = process.env.HAVEN_PUBLIC_HOST || "";
+// Origin checks. Both stay off while unset so local tests and demos
+// keep working; both MUST be set before a public number opens.
+const TWILIO_AUTH_TOKEN = process.env.TWILIO_AUTH_TOKEN || "";
+const RELAY_SECRET = process.env.HAVEN_RELAY_SECRET || "";
 
 function escapeXml(s: string): string {
   return s.replace(/[<>&'"]/g, (c) =>
@@ -31,7 +36,10 @@ function escapeXml(s: string): string {
 }
 
 function twiml(host: string, caller: string): string {
-  const wsUrl = `wss://${host}/relay?from=${encodeURIComponent(caller)}`;
+  let wsUrl = `wss://${host}/relay?from=${encodeURIComponent(caller)}`;
+  if (RELAY_SECRET) {
+    wsUrl += `&token=${encodeURIComponent(makeRelayToken(RELAY_SECRET, caller))}`;
+  }
   const languages = (Object.keys(LANG_CODES) as Lang[])
     .map((l) => `      <Language code="${LANG_CODES[l]}" />`)
     .join("\n");
@@ -59,6 +67,19 @@ const server = createServer((req, res) => {
       const params = new URLSearchParams(body);
       const caller = params.get("From") || url.searchParams.get("From") || "";
       const host = PUBLIC_HOST || req.headers.host || "localhost";
+      if (TWILIO_AUTH_TOKEN) {
+        const proto =
+          (req.headers["x-forwarded-proto"] as string) || "https";
+        const fullUrl = `${proto}://${host}${req.url || "/voice"}`;
+        const paramObj: Record<string, string> = {};
+        params.forEach((v, k) => (paramObj[k] = v));
+        const signature = (req.headers["x-twilio-signature"] as string) || "";
+        if (!validateTwilioSignature(TWILIO_AUTH_TOKEN, signature, fullUrl, paramObj)) {
+          res.writeHead(403, { "Content-Type": "text/plain" });
+          res.end("forbidden");
+          return;
+        }
+      }
       res.writeHead(200, { "Content-Type": "text/xml" });
       res.end(twiml(host, caller));
     });
@@ -68,7 +89,18 @@ const server = createServer((req, res) => {
   res.end("not found");
 });
 
-const wss = new WebSocketServer({ server, path: "/relay" });
+const wss = new WebSocketServer({
+  server,
+  path: "/relay",
+  verifyClient: (info, done) => {
+    if (!RELAY_SECRET) return done(true);
+    const url = new URL(info.req.url || "/", "http://localhost");
+    const caller = url.searchParams.get("from") || "";
+    const token = url.searchParams.get("token") || "";
+    if (verifyRelayToken(RELAY_SECRET, token, caller)) return done(true);
+    return done(false, 401, "unauthorized");
+  },
+});
 
 wss.on("connection", (ws: WebSocket, req) => {
   const url = new URL(req.url || "/", "http://localhost");
