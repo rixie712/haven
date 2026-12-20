@@ -23,6 +23,7 @@ export type State =
   | "venting"
   | "summaryAsk"
   | "memoryAsk"
+  | "passwordSet"
   | "professionalAsk"
   | "ended";
 
@@ -36,7 +37,7 @@ export interface Reply {
 const YES: Record<Lang, RegExp> = {
   en: /\b(yes|yeah|ok|okay|sure|begin|start|please)\b/i,
   id: /\b(ya|iya|oke|ok|boleh|mulai|silakan|gas)\b/i,
-  es: /\b(sí|si|vale|ok|empecemos|claro)\b/i,
+  es: /(sí|\b(si|vale|ok|empecemos|claro)\b)/i,
   hi: /\b(haan|ha|theek|shuru|ok)\b|हाँ|ठीक/i,
 };
 
@@ -45,6 +46,13 @@ const NO: Record<Lang, RegExp> = {
   id: /\b(nggak|tidak|enggak|ngga|jangan|berhenti)\b/i,
   es: /\b(no|alto|para)\b/i,
   hi: /\b(nahi|nahin|ruk|band)\b|नहीं/i,
+};
+
+const SKIP_PASSWORD: Record<Lang, RegExp> = {
+  en: /\b(skip|no password|not now)\b/i,
+  id: /\b(lewati|skip|tanpa kata sandi|nggak usah|tidak usah)\b/i,
+  es: /\b(omitir|saltar|sin contraseña|ahora no)\b/i,
+  hi: /\b(chhodiye|chhodo|skip|bina password|abhi nahi)\b|छोड़/i,
 };
 
 function detectLanguage(text: string): Lang | null {
@@ -218,8 +226,9 @@ export class Session {
         }
         this.consentRetries++;
         if (this.consentRetries >= 2) {
-          this.state = "mode";
-          return this.say("modeAsk");
+          // Fail closed: no clear yes means we never start venting.
+          this.state = "ended";
+          return this.say("consentNo", { endCall: true });
         }
         return this.say("consentRetry");
       }
@@ -270,16 +279,36 @@ export class Session {
           if (!this.pendingSummary) {
             this.pendingSummary = await summarize(this.lang, this.history);
           }
-          saveMemory({
-            numberHash: hashNumber(this.callerNumber),
+          // Optional voice password guards the saved story next time.
+          this.state = "passwordSet";
+          return {
+            text: SCRIPTS[this.lang].memoryYes + " " + SCRIPTS[this.lang].passwordOffer,
             lang: this.lang,
-            summary: this.pendingSummary?.summary || "",
-            mood: this.pendingSummary?.mood || "",
-            passwordHash: this.passwordSet,
-          });
+          };
         }
         this.state = "professionalAsk";
         const ack = wantsMemory ? SCRIPTS[this.lang].memoryYes : SCRIPTS[this.lang].memoryNo;
+        return { text: ack + " " + SCRIPTS[this.lang].professionalAsk, lang: this.lang };
+      }
+      case "passwordSet": {
+        // The spoken password is only ever stored as a hash. It is
+        // never added to history and never logged.
+        let ack: string;
+        if (!text || SKIP_PASSWORD[this.lang].test(text) || NO[this.lang].test(text)) {
+          this.passwordSet = this.memory?.passwordHash;
+          ack = SCRIPTS[this.lang].passwordSkipped;
+        } else {
+          this.passwordSet = hashPassword(text);
+          ack = SCRIPTS[this.lang].passwordSet;
+        }
+        saveMemory({
+          numberHash: hashNumber(this.callerNumber),
+          lang: this.lang,
+          summary: this.pendingSummary?.summary || "",
+          mood: this.pendingSummary?.mood || "",
+          passwordHash: this.passwordSet,
+        });
+        this.state = "professionalAsk";
         return { text: ack + " " + SCRIPTS[this.lang].professionalAsk, lang: this.lang };
       }
       case "professionalAsk": {
