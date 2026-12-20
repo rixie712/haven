@@ -21,17 +21,22 @@ import { createServer } from "http";
 import { WebSocketServer, WebSocket } from "ws";
 import { Session, handleSafely } from "./session";
 import { LANG_CODES, type Lang } from "./scripts";
-import { validateTwilioSignature, makeRelayToken, verifyRelayToken } from "./security";
+import { validateTwilioSignature, makeRelayToken, verifyRelayToken, firstForwardedProto } from "./security";
 import { ReplyGate } from "./generation";
 import { publicConfigErrors } from "./config";
 
-const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 35111);
+const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 8080);
 const PUBLIC_HOST = process.env.HAVEN_PUBLIC_HOST || "";
 // Origin checks. Both stay off while unset so local tests and demos
 // keep working. In public mode the config guard below refuses to
 // start unless both are set and the memory salt is private.
 const TWILIO_AUTH_TOKEN = process.env.TWILIO_AUTH_TOKEN || "";
 const RELAY_SECRET = process.env.HAVEN_RELAY_SECRET || "";
+// Relay connection bounds. A call is about twenty minutes, so a
+// socket silent for five minutes or open for thirty is finished,
+// whatever state it is in. Both can be shortened for tests.
+const WS_IDLE_MS = Number(process.env.HAVEN_WS_IDLE_MS || 5 * 60 * 1000);
+const WS_MAX_MS = Number(process.env.HAVEN_WS_MAX_MS || 30 * 60 * 1000);
 
 // Public mode refuses to start half-armed. With a public host set,
 // the memory salt must be private and both origin checks must be
@@ -94,8 +99,7 @@ const server = createServer((req, res) => {
         res.writeHead(503, { "Content-Type": "text/plain" }); res.end("voice authentication unavailable"); return;
       }
       if (TWILIO_AUTH_TOKEN) {
-        const proto =
-          (req.headers["x-forwarded-proto"] as string) || "https";
+        const proto = firstForwardedProto(req.headers["x-forwarded-proto"]);
         const fullUrl = `${proto}://${host}${req.url || "/voice"}`;
         const paramObj: Record<string, string> = {};
         params.forEach((v, k) => (paramObj[k] = v));
@@ -150,6 +154,23 @@ wss.on("connection", (ws: WebSocket, req) => {
   let activeController: AbortController | null = null;
   let currentLang: Lang = "en";
 
+  let idleTimer: NodeJS.Timeout | null = null;
+  let maxTimer: NodeJS.Timeout | null = null;
+  const closeRelay = () => {
+    gate.interrupt();
+    activeController?.abort();
+    activeController = null;
+    if (ws.readyState === WebSocket.OPEN) ws.close(1001, "relay timeout");
+  };
+  const armIdleTimer = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(closeRelay, WS_IDLE_MS);
+    idleTimer.unref?.();
+  };
+  armIdleTimer();
+  maxTimer = setTimeout(closeRelay, WS_MAX_MS);
+  maxTimer.unref?.();
+
   const send = (obj: unknown) => {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
   };
@@ -163,6 +184,7 @@ wss.on("connection", (ws: WebSocket, req) => {
   };
 
   ws.on("message", (raw) => {
+    armIdleTimer();
     let msg: any;
     try {
       msg = JSON.parse(raw.toString());
@@ -208,7 +230,18 @@ wss.on("connection", (ws: WebSocket, req) => {
       return;
     }
   });
-  ws.on("close", () => { activeController?.abort(); });
+  ws.on("close", () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    if (maxTimer) clearTimeout(maxTimer);
+    gate.interrupt();
+    activeController?.abort();
+    activeController = null;
+  });
+  ws.on("error", () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    if (maxTimer) clearTimeout(maxTimer);
+    activeController?.abort();
+  });
 });
 
 server.listen(PORT, () => {
