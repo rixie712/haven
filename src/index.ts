@@ -25,7 +25,7 @@ import { validateTwilioSignature, makeRelayToken, verifyRelayToken, firstForward
 import { ReplyGate } from "./generation";
 import { publicConfigErrors } from "./config";
 
-const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 8080);
+const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 35111);
 const PUBLIC_HOST = process.env.HAVEN_PUBLIC_HOST || "";
 // Origin checks. Both stay off while unset so local tests and demos
 // keep working. In public mode the config guard below refuses to
@@ -35,11 +35,23 @@ const RELAY_SECRET = process.env.HAVEN_RELAY_SECRET || "";
 // Relay connection bounds. A call is about twenty minutes, so a
 // socket silent for five minutes or open for thirty is finished,
 // whatever state it is in. Both can be shortened for tests.
-const WS_IDLE_MS = Number(process.env.HAVEN_WS_IDLE_MS || 5 * 60 * 1000);
-const WS_MAX_MS = Number(process.env.HAVEN_WS_MAX_MS || 30 * 60 * 1000);
+// Environment bounds are validated, never trusted raw: a negative,
+// NaN, or overflowing timeout would silently break the limits.
+function boundedEnv(name: string, fallback: number, min: number, max: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < min || value > max) {
+    console.error(`Haven config: ${name} must be an integer between ${min} and ${max}`);
+    process.exit(1);
+  }
+  return value;
+}
+const WS_IDLE_MS = boundedEnv("HAVEN_WS_IDLE_MS", 5 * 60 * 1000, 100, 30 * 60 * 1000);
+const WS_MAX_MS = boundedEnv("HAVEN_WS_MAX_MS", 30 * 60 * 1000, 1000, 60 * 60 * 1000);
 // Enforce a transport-level ceiling before JSON parsing. Twilio relay
 // messages are small; keep this configurable for protocol changes.
-const WS_MAX_PAYLOAD_BYTES = Number(process.env.HAVEN_WS_MAX_PAYLOAD_BYTES || 16 * 1024);
+const WS_MAX_PAYLOAD_BYTES = boundedEnv("HAVEN_WS_MAX_PAYLOAD_BYTES", 16 * 1024, 1024, 1024 * 1024);
 
 // Public mode refuses to start half-armed. With a public host set,
 // the memory salt must be private and both origin checks must be
@@ -56,7 +68,7 @@ function escapeXml(s: string): string {
   );
 }
 
-const pendingSessions = new Map<string, { caller: string; expiresAt: number }>();
+const pendingSessions = new Map<string, { caller: string; expiresAt: number; claimed?: boolean }>();
 
 function twiml(host: string, sessionId: string): string {
   let wsUrl = `wss://${host}/relay?sid=${encodeURIComponent(sessionId)}`;
@@ -83,15 +95,23 @@ const server = createServer((req, res) => {
   }
   if (url.pathname === "/voice" && req.method === "POST") {
     let body = "";
+    let bodyBytes = 0;
     let tooLarge = false;
-    req.on("data", (chunk) => {
-      body += chunk;
-      if (body.length > 65536) {
-        tooLarge = true;
-        res.writeHead(413, { "Content-Type": "text/plain" });
-        res.end("payload too large");
+    // Count raw bytes, not UTF-16 characters, and stop reading the
+    // moment the ceiling is crossed.
+    req.setTimeout(10_000, () => req.destroy());
+    req.on("data", (chunk: Buffer) => {
+      bodyBytes += chunk.length;
+      if (bodyBytes > 65536) {
+        if (!tooLarge) {
+          tooLarge = true;
+          res.writeHead(413, { "Content-Type": "text/plain" });
+          res.end("payload too large");
+        }
         req.destroy();
+        return;
       }
+      body += chunk.toString("utf8");
     });
     req.on("end", () => {
       if (tooLarge) return;
@@ -130,19 +150,21 @@ const server = createServer((req, res) => {
 const wss = new WebSocketServer({
   server,
   path: "/relay",
-  maxPayload: Number.isSafeInteger(WS_MAX_PAYLOAD_BYTES) && WS_MAX_PAYLOAD_BYTES >= 1024
-    ? WS_MAX_PAYLOAD_BYTES
-    : 16 * 1024,
+  maxPayload: WS_MAX_PAYLOAD_BYTES,
   perMessageDeflate: false,
   verifyClient: (info, done) => {
     const url = new URL(info.req.url || "/", "http://localhost");
     const sessionId = url.searchParams.get("sid") || "";
     const pending = pendingSessions.get(sessionId);
-    if (!pending || pending.expiresAt <= Date.now()) return done(false, 401, "unauthorized");
+    if (!pending || pending.expiresAt <= Date.now() || pending.claimed) return done(false, 401, "unauthorized");
     if (RELAY_SECRET) {
       const token = url.searchParams.get("token") || "";
       if (verifyRelayToken(RELAY_SECRET, token) !== sessionId) return done(false, 401, "unauthorized");
     } else if (process.env.NODE_ENV === "production" || PUBLIC_HOST) return done(false, 401, "unauthorized");
+    // Claim synchronously during the handshake, so two parallel
+    // handshakes with the same one-time session cannot both pass
+    // before the connection event deletes the entry.
+    pending.claimed = true;
     return done(true);
   },
 });
@@ -227,7 +249,9 @@ wss.on("connection", (ws: WebSocket, req) => {
           }, 4000);
         }
       }).catch(() => {
-        if (ws.readyState === WebSocket.OPEN) speak("Sorry, something went wrong. I am still here.", currentLang);
+        // A stale generation never speaks, not even its error.
+        if (gate.isCurrent(generation) && ws.readyState === WebSocket.OPEN)
+          speak("Sorry, something went wrong. I am still here.", currentLang);
       });
       return;
     }
