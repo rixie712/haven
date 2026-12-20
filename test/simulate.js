@@ -30,6 +30,8 @@ const { ReplyGate } = require("../dist/generation");
 const { hashPassword, verifyPassword, isLegacyPasswordHash, saveMemory, findMemory, deleteMemory, hashNumber } = require("../dist/memory");
 const { callProvider, REPLY_TIMEOUT_BUDGET_MS, sanitizeReply, isDangerousOutput, sanitizeMood, sanitizeSummary, summarize, systemPrompt } = require("../dist/brain");
 const { publicConfigErrors } = require("../dist/config");
+const { OPENING, SCRIPTS } = require("../dist/scripts");
+const { analyzeTone, toneStyleDirective } = require("../dist/tone");
 const { spawnSync } = require("child_process");
 const os = require("os");
 const path = require("path");
@@ -913,6 +915,82 @@ async function say(session, text) {
   check("janji kata sandi tidak mutlak", !scriptsSource.includes("only you can open") && !scriptsSource.includes("cuma kamu yang bisa membuka"));
   check("memoryAsk Indonesia jelas", scriptsSource.includes("untuk percakapan berikutnya, atau tidak disimpan"));
   check("summaryAsk Spanyol konsisten tu", scriptsSource.includes("cómo te has sentido esta noche"));
+
+  console.log("\n=== Pembuka hangat dan tebakan nada 0.2.5 ===");
+  check("pembuka Inggris terkunci persis", OPENING === "Hello, this is Haven, a place to be heard. I am Alea. Which language feels like home. English, bahasa Indonesia, Español, Hindi.");
+  check("persetujuan Indonesia versi Riki persis", SCRIPTS.id.consent === "Halo, saya Alea dari Haven. Saya ini AI teman cerita, bukan psikolog, jadi tugas saya menemani dan mendengarkan saja. Ngobrol saja senyamanmu, ceritamu nggak disimpan kecuali kamu izinkan. Oke kita mulai?");
+  check("persetujuan Inggris hangat tanpa analisis nada", SCRIPTS.en.consent.includes("Talk however feels comfortable") && !/tone|emotion analysis/i.test(SCRIPTS.en.consent));
+  check("persetujuan Spanyol hangat tanpa analisis nada", SCRIPTS.es.consent.includes("Cuéntame a tu manera, con calma") && !/tono|análisis/i.test(SCRIPTS.es.consent));
+  check("persetujuan Hindi hangat tanpa analisis nada", SCRIPTS.hi.consent.includes("Aaram se, jaise man kare baat kijiye") && !/tone|bhaavna.*vishleshan/i.test(SCRIPTS.hi.consent));
+
+  check("nada tegang dari kata emosi tanda seru dan huruf besar", analyzeTone("AKU PANIK BANGET!!! SEMUA BERANTAKAN!!!", "id", 1000) === "tense");
+  check("nada sedih pelan dari kata emosi elipsis dan jeda", analyzeTone("sedih banget... rasanya sepi...", "id", 30000) === "sadSlow");
+  check("nada datar lelah dari kata capek dan jeda", analyzeTone("capek... datar saja", "id", 30000) === "flatTired");
+  check("nada netral cerita biasa", analyzeTone("hari ini saya pergi ke pasar membeli sayur", "id", 5000) === "neutral");
+  check("nada Spanyol terbaca", analyzeTone("estoy muy triste... me siento sola...", "es", 25000) === "sadSlow");
+  check("nada Hindi terbaca", analyzeTone("main bahut udaas hoon... akela lag raha hai...", "hi", 25000) === "sadSlow");
+  check("arahan nada melarang label dan diagnosis", toneStyleDirective("tense").includes("Never name, label, diagnose"));
+  check("arahan nada dengarkan tetap tanpa saran", toneStyleDirective("sadSlow").includes("no advice") || toneStyleDirective("sadSlow").includes("give advice unless"));
+  const tenseListenPrompt = systemPrompt("id", "listen", false, undefined, "tense");
+  check("prompt tegang mode dengarkan tetap dengarkan saja", tenseListenPrompt.includes("Mode: listen only") && tenseListenPrompt.includes("slow down") && tenseListenPrompt.includes("never give advice"));
+
+  const toneFetch = global.fetch;
+  const capturedSystems = [];
+  global.fetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    capturedSystems.push(body.messages[0].content);
+    const isSummary = body.messages[0].content.startsWith("Summarize");
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { content: isSummary ? "Malam ini terasa berat.\nMOOD: lelah" : "Kamu sebaiknya istirahat sekarang." } }] }),
+    };
+  };
+  try {
+    s = new Session("+6281200000041");
+    s.opening();
+    await say(s, "bahasa Indonesia");
+    await say(s, "oke");
+    await say(s, "didengarkan saja");
+    r = await say(s, "AKU PANIK BANGET!!! SEMUA BERANTAKAN!!!");
+    check("nada masuk arahan otak saat curhat", capturedSystems.some((x) => x.includes("sounds tense or rushed")));
+    check("nada tidak mengubah mode dengarkan jadi saran", s.mode === "listen" && !r.text.includes("sebaiknya"));
+    check("label nada tidak diucapkan", !/tense|sadSlow|flatTired|nada tegang/i.test(r.text));
+    await say(s, "selesai");
+    await say(s, "ya boleh");
+    await say(s, "ya ingat saja");
+    await say(s, "lewati");
+    await say(s, "ya lanjut tanpa kata sandi");
+    const toneStored = fs.readFileSync("data/test-memory.json", "utf8");
+    check("label nada tidak tersimpan ke memori", !/tense|sadSlow|flatTired|Tone adaptation|sounds tense/i.test(toneStored));
+    await say(s, "nggak usah");
+  } finally {
+    global.fetch = toneFetch;
+  }
+  s = new Session("");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  r = await say(s, "AKU PANIK!!! saya pengen mati saja!!!");
+  check("keselamatan menang atas nada tegang", s.crisis === true && r.text.includes("dalam bahaya sekarang"));
+  s = new Session("");
+  s.opening();
+  await say(s, "English");
+  await say(s, "yes");
+  await say(s, "just listen");
+  r = await say(s, "I AM PANICKING!!! am I depressed, which medicine should I take?!");
+  check("skrip diagnosis menang atas nada", r.text.includes("cannot diagnose") && s.crisis === false);
+  // Clean the tone-test memory row.
+  s = new Session("+6281200000041");
+  s.opening();
+  await say(s, "bahasa Indonesia");
+  await say(s, "mulai baru saja");
+  await say(s, "oke");
+  await say(s, "didengarkan saja");
+  r = await say(s, "hapus");
+  check("bersihkan memori tes nada", r.text.includes("dihapus"));
+
 
   console.log(`\nHasil: ${passed} lolos, ${failed} gagal`);
   process.exit(failed ? 1 : 0);
