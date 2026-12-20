@@ -161,22 +161,46 @@ function save(rows: MemoryRow[]): void {
   }
 }
 
+// In-process lock for read-modify-write. Haven runs as one
+// process, and every memory operation here is synchronous, so a
+// save or delete runs to completion before any other call can
+// start: two calls can never interleave their load and save and
+// overwrite each other. The guard makes that contract explicit
+// and fails loudly if a future change makes an operation async
+// or reentrant. It does not coordinate separate processes, which
+// is why the README requires a single server instance.
+let memoryLocked = false;
+
+function withMemoryLock<T>(fn: () => T): T {
+  if (memoryLocked) throw new Error("memory operation reentered while locked");
+  memoryLocked = true;
+  try {
+    return fn();
+  } finally {
+    memoryLocked = false;
+  }
+}
+
 export function findMemory(phone: string): MemoryRow | null {
   const h = hashNumber(phone);
   return load().find((r) => r.numberHash === h) || null;
 }
 
 export function saveMemory(row: Omit<MemoryRow, "updatedAt">): void {
-  const rows = load().filter((r) => r.numberHash !== row.numberHash);
-  rows.push({ ...row, updatedAt: new Date().toISOString() });
-  save(rows);
+  withMemoryLock(() => {
+    const rows = load().filter((r) => r.numberHash !== row.numberHash);
+    rows.push({ ...row, updatedAt: new Date().toISOString() });
+    save(rows);
+  });
 }
 
 export function deleteMemory(phone: string): boolean {
-  const h = hashNumber(phone);
-  const rows = load();
-  const kept = rows.filter((r) => r.numberHash !== h);
-  if (kept.length === rows.length) return false;
-  save(kept);
-  return true;
+  return withMemoryLock(() => {
+    const h = hashNumber(phone);
+    const rows = load();
+    const kept = rows.filter((r) => r.numberHash !== h);
+    if (kept.length === rows.length) return false;
+    save(kept);
+    return true;
+  });
 }
