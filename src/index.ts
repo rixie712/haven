@@ -9,6 +9,7 @@
 // Load a local .env file if present (hosting panels without custom
 // environment variables). Values never leave this process.
 import { readFileSync } from "fs";
+import { randomUUID } from "crypto";
 try {
   for (const line of readFileSync("haven.env", "utf8").split("\n")) {
     const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
@@ -24,7 +25,7 @@ import { validateTwilioSignature, makeRelayToken, verifyRelayToken } from "./sec
 import { ReplyGate } from "./generation";
 import { publicConfigErrors } from "./config";
 
-const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 8080);
+const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 35111);
 const PUBLIC_HOST = process.env.HAVEN_PUBLIC_HOST || "";
 // Origin checks. Both stay off while unset so local tests and demos
 // keep working. In public mode the config guard below refuses to
@@ -47,11 +48,11 @@ function escapeXml(s: string): string {
   );
 }
 
-function twiml(host: string, caller: string): string {
-  let wsUrl = `wss://${host}/relay?from=${encodeURIComponent(caller)}`;
-  if (RELAY_SECRET) {
-    wsUrl += `&token=${encodeURIComponent(makeRelayToken(RELAY_SECRET, caller))}`;
-  }
+const pendingSessions = new Map<string, { caller: string; expiresAt: number }>();
+
+function twiml(host: string, sessionId: string): string {
+  let wsUrl = `wss://${host}/relay?sid=${encodeURIComponent(sessionId)}`;
+  if (RELAY_SECRET) wsUrl += `&token=${encodeURIComponent(makeRelayToken(RELAY_SECRET, sessionId))}`;
   const languages = (Object.keys(LANG_CODES) as Lang[])
     .map((l) => `      <Language code="${LANG_CODES[l]}" />`)
     .join("\n");
@@ -87,8 +88,11 @@ const server = createServer((req, res) => {
     req.on("end", () => {
       if (tooLarge) return;
       const params = new URLSearchParams(body);
-      const caller = params.get("From") || url.searchParams.get("From") || "";
+      const caller = params.get("From") || "";
       const host = PUBLIC_HOST || req.headers.host || "localhost";
+      if (!TWILIO_AUTH_TOKEN && (process.env.NODE_ENV === "production" || PUBLIC_HOST)) {
+        res.writeHead(503, { "Content-Type": "text/plain" }); res.end("voice authentication unavailable"); return;
+      }
       if (TWILIO_AUTH_TOKEN) {
         const proto =
           (req.headers["x-forwarded-proto"] as string) || "https";
@@ -102,8 +106,13 @@ const server = createServer((req, res) => {
           return;
         }
       }
+      const sessionId = randomUUID();
+      pendingSessions.set(sessionId, { caller, expiresAt: Date.now() + 2 * 60 * 1000 });
+      // Bound the in-memory handoff registry and discard expired entries.
+      for (const [id, item] of pendingSessions) if (item.expiresAt <= Date.now()) pendingSessions.delete(id);
+      while (pendingSessions.size > 10000) pendingSessions.delete(pendingSessions.keys().next().value!);
       res.writeHead(200, { "Content-Type": "text/xml" });
-      res.end(twiml(host, caller));
+      res.end(twiml(host, sessionId));
     });
     return;
   }
@@ -115,22 +124,30 @@ const wss = new WebSocketServer({
   server,
   path: "/relay",
   verifyClient: (info, done) => {
-    if (!RELAY_SECRET) return done(true);
     const url = new URL(info.req.url || "/", "http://localhost");
-    const caller = url.searchParams.get("from") || "";
-    const token = url.searchParams.get("token") || "";
-    if (verifyRelayToken(RELAY_SECRET, token, caller)) return done(true);
-    return done(false, 401, "unauthorized");
+    const sessionId = url.searchParams.get("sid") || "";
+    const pending = pendingSessions.get(sessionId);
+    if (!pending || pending.expiresAt <= Date.now()) return done(false, 401, "unauthorized");
+    if (RELAY_SECRET) {
+      const token = url.searchParams.get("token") || "";
+      if (verifyRelayToken(RELAY_SECRET, token) !== sessionId) return done(false, 401, "unauthorized");
+    } else if (process.env.NODE_ENV === "production" || PUBLIC_HOST) return done(false, 401, "unauthorized");
+    return done(true);
   },
 });
 
 wss.on("connection", (ws: WebSocket, req) => {
   const url = new URL(req.url || "/", "http://localhost");
-  const caller = url.searchParams.get("from") || "";
+  const sessionId = url.searchParams.get("sid") || "";
+  const pending = pendingSessions.get(sessionId);
+  if (!pending || pending.expiresAt <= Date.now()) { ws.close(1008, "expired session"); return; }
+  pendingSessions.delete(sessionId); // one-time handoff; token replay is rejected
+  const caller = pending.caller;
   const session = new Session(caller);
   const gate = new ReplyGate();
   // Serialize state-machine mutations. A newer prompt invalidates queued older prompts.
   let messageQueue = Promise.resolve();
+  let activeController: AbortController | null = null;
   let currentLang: Lang = "en";
 
   const send = (obj: unknown) => {
@@ -160,10 +177,13 @@ wss.on("connection", (ws: WebSocket, req) => {
     if (msg.type === "prompt") {
       const text = String(msg.voicePrompt || "").slice(0, 8000);
       const generation = gate.begin();
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
       messageQueue = messageQueue.then(async () => {
         // Skip prompts superseded before their turn began.
         if (!gate.isCurrent(generation) || ws.readyState !== WebSocket.OPEN) return;
-        const reply = await handleSafely(session, text);
+        const reply = await handleSafely(session, text, controller.signal);
         if (!gate.isCurrent(generation) || ws.readyState !== WebSocket.OPEN) return;
         speak(reply.text, reply.lang);
         if (reply.endCall) {
@@ -183,9 +203,12 @@ wss.on("connection", (ws: WebSocket, req) => {
       // makes sure a reply still being written for the interrupted
       // utterance is not sent afterwards.
       gate.interrupt();
+      activeController?.abort();
+      activeController = null;
       return;
     }
   });
+  ws.on("close", () => { activeController?.abort(); });
 });
 
 server.listen(PORT, () => {
