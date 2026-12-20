@@ -21,6 +21,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { Session } from "./session";
 import { LANG_CODES, type Lang } from "./scripts";
 import { validateTwilioSignature, makeRelayToken, verifyRelayToken } from "./security";
+import { ReplyGate } from "./generation";
 
 const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 8080);
 const PUBLIC_HOST = process.env.HAVEN_PUBLIC_HOST || "";
@@ -106,6 +107,7 @@ wss.on("connection", (ws: WebSocket, req) => {
   const url = new URL(req.url || "/", "http://localhost");
   const caller = url.searchParams.get("from") || "";
   const session = new Session(caller);
+  const gate = new ReplyGate();
   let currentLang: Lang = "en";
 
   const send = (obj: unknown) => {
@@ -134,10 +136,15 @@ wss.on("connection", (ws: WebSocket, req) => {
     }
     if (msg.type === "prompt") {
       const text = String(msg.voicePrompt || "");
+      const generation = gate.begin();
       const reply = await session.handle(text);
+      // Caller interrupted or spoke again while this reply was being
+      // written. The stale reply is dropped, never spoken.
+      if (!gate.isCurrent(generation)) return;
       speak(reply.text, reply.lang);
       if (reply.endCall) {
         setTimeout(() => {
+          if (!gate.isCurrent(generation)) return;
           send({ type: "end" });
           ws.close();
         }, 4000);
@@ -145,7 +152,10 @@ wss.on("connection", (ws: WebSocket, req) => {
       return;
     }
     if (msg.type === "interrupt") {
-      // Caller talked over Alea. Nothing to undo; next prompt continues.
+      // Caller talked over Alea. Twilio stops her voice; the gate
+      // makes sure a reply still being written for the interrupted
+      // utterance is not sent afterwards.
+      gate.interrupt();
       return;
     }
   });
