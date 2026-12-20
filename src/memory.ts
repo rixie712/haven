@@ -18,6 +18,7 @@ import {
 } from "fs";
 import { dirname } from "path";
 import type { Lang } from "./scripts";
+import { DEV_MEMORY_SALT } from "./config";
 
 export interface MemoryRow {
   numberHash: string;
@@ -29,7 +30,7 @@ export interface MemoryRow {
 }
 
 const FILE = process.env.HAVEN_MEMORY_FILE || "data/memory.json";
-const SALT = process.env.HAVEN_MEMORY_SALT || "haven-dev-salt-change-me";
+const SALT = process.env.HAVEN_MEMORY_SALT || DEV_MEMORY_SALT;
 
 function hash(value: string): string {
   return createHash("sha256").update(SALT + ":" + value).digest("hex");
