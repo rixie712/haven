@@ -3,7 +3,7 @@
 // If every provider is unreachable, a gentle fixed line is returned so
 // the caller is never left in silence.
 
-import type { Lang } from "./scripts";
+import { SCRIPTS, type Lang } from "./scripts";
 
 export type Mode = "listen" | "perspective" | "step";
 
@@ -101,6 +101,52 @@ const FALLBACK: Record<Lang, string> = {
   hi: "Main yahin aapke saath hoon. Dheere-dheere aur bataiye.",
 };
 
+// Deterministic output guard. The prompt asks for at most two short
+// sentences and no diagnosis or medicine, but a prompt is a request,
+// not a guarantee, so every model reply is checked here before it
+// can be spoken. Medical or diagnosis content is replaced with the
+// fixed safety script. Advice in listen-only mode is replaced with
+// the warm reflective fallback. Anything longer than two sentences
+// is cut to two, and each sentence is kept short.
+const MEDICAL_OUTPUT: RegExp[] = [
+  /\b(diagnos\w*|depression|depressed|bipolar|schizophren\w*|anxiety disorder|medicine|medication|prescri\w*|dosage|\d+\s?mg)\b/i,
+  /\b(depresi|bipolar|skizofrenia|obat|dosis|resep)\b/i,
+  /\b(depresión|bipolar|esquizofrenia|medicamento|medicina|receta|dosis)\b/i,
+  /\b(dawa|dawai|bimari hai|depression hai)\b/i,
+  /(दवा|बीमारी है)/,
+];
+
+const ADVICE_OUTPUT: RegExp[] = [
+  /\b(you should|you need to|you must|try to|why don'?t you)\b/i,
+  /\b(sebaiknya|kamu harus|harus kamu|cobalah|mending kamu)\b/i,
+  /\b(deberías|tienes que|debes|intenta)\b/i,
+  /\b(aapko .* chahiye|aapko .* karna chahiye|koshish kijiye)\b/i,
+];
+
+function splitSentences(text: string): string[] {
+  const clean = text.replace(/\s+/g, " ").replace(/^[-*#\s]+/, "").trim();
+  const parts = clean.match(/[^.!?…]+[.!?…]+|[^.!?…]+$/g) || [];
+  return parts.map((part) => part.trim()).filter(Boolean);
+}
+
+function shortenSentence(sentence: string, maxChars = 180): string {
+  if (sentence.length <= maxChars) return sentence;
+  const cut = sentence.slice(0, maxChars);
+  const lastSpace = cut.lastIndexOf(" ");
+  return (lastSpace > 40 ? cut.slice(0, lastSpace) : cut).trim() + ".";
+}
+
+export function sanitizeReply(text: string, lang: Lang, mode: Mode): string {
+  const clean = (text || "").trim();
+  if (!clean) return FALLBACK[lang];
+  if (MEDICAL_OUTPUT.some((r) => r.test(clean))) return SCRIPTS[lang].diagnosis;
+  if (mode === "listen" && ADVICE_OUTPUT.some((r) => r.test(clean))) {
+    return FALLBACK[lang];
+  }
+  const sentences = splitSentences(clean).slice(0, 2).map((sentence) => shortenSentence(sentence));
+  return sentences.length ? sentences.join(" ") : FALLBACK[lang];
+}
+
 export async function callProvider(
   p: Provider,
   system: string,
@@ -152,7 +198,7 @@ export async function askBrain(
   const system = systemPrompt(lang, mode, night, memorySummary);
   for (const p of PROVIDERS) {
     const text = await callProvider(p, system, history.slice(-12), p.timeoutMs);
-    if (text) return { text, provider: p.name };
+    if (text) return { text: sanitizeReply(text, lang, mode), provider: p.name };
   }
   return { text: FALLBACK[lang], provider: "fallback" };
 }
@@ -167,8 +213,15 @@ export async function summarize(
     const text = await callProvider(p, system, history.slice(-20), p.summaryTimeoutMs);
     if (text) {
       const [summaryPart, moodPart] = text.split(/MOOD:/i);
+      const summary = splitSentences((summaryPart || "").trim())
+        .slice(0, 2)
+        .map((sentence) => shortenSentence(sentence))
+        .join(" ");
+      // An empty or medical summary is a failure, not something to
+      // save. Try the next provider, then report failure honestly.
+      if (!summary || MEDICAL_OUTPUT.some((r) => r.test(summary))) continue;
       return {
-        summary: (summaryPart || "").trim(),
+        summary,
         mood: (moodPart || "").trim().split("\n")[0] || "",
       };
     }
