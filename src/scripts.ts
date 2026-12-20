@@ -64,6 +64,17 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
     breatheStop: "Alright, we stop there. I am still here.",
     stillHere: "I am still here. Would you like to continue, or rest for tonight?",
     notUnderstood: "Sorry, I did not catch that. Could you say it once more?",
+    crisisStay:
+      "I am still here with you. Please contact your local emergency number or someone you trust nearby, right now. You do not have to face this alone, and I will stay on the phone.",
+    crisisClosing:
+      "Alright, we will stop here. Please contact your local emergency number or someone you trust nearby right now, and do not stay alone with this. Take care.",
+    summaryFailed:
+      "Sorry, I could not make a summary just now, so nothing from tonight will be saved.",
+    timeClose:
+      "We have talked for about twenty minutes, so let us rest here for tonight. Thank you for trusting me with your story. Take care of yourself.",
+    errorApology:
+      "Sorry, something went wrong on my side. I am still here with you.",
+    languageSwitched: "Alright, we will continue in English.",
     languageRetry:
       "Sorry, I did not catch that. English, bahasa Indonesia, Español, Hindi. Which language feels like home?",
   },
@@ -117,6 +128,17 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
     breatheStop: "Oke, kita berhenti di situ. Saya masih di sini.",
     stillHere: "Saya masih di sini. Mau lanjut, atau istirahat dulu malam ini?",
     notUnderstood: "Maaf, tadi kurang jelas. Boleh diulang sekali lagi?",
+    crisisStay:
+      "Saya masih di sini menemani. Hubungi nomor darurat setempat atau orang terdekat yang kamu percaya sekarang juga ya. Kamu nggak harus menghadapi ini sendirian, saya tetap di telepon.",
+    crisisClosing:
+      "Oke, kita berhenti di sini. Hubungi nomor darurat setempat atau orang terdekat yang kamu percaya sekarang juga ya, jangan sendirian menghadapi ini. Jaga diri ya.",
+    summaryFailed:
+      "Maaf, ringkasannya belum bisa saya buat, jadi malam ini nggak ada yang saya simpan.",
+    timeClose:
+      "Kita sudah ngobrol sekitar dua puluh menit, jadi kita istirahat dulu malam ini. Makasih sudah percaya cerita. Jaga diri ya.",
+    errorApology:
+      "Maaf, ada yang salah di sisi saya. Saya masih di sini menemani.",
+    languageSwitched: "Oke, kita lanjut dalam bahasa Indonesia.",
     languageRetry:
       "Maaf, tadi kurang jelas. English, bahasa Indonesia, Español, Hindi. Bahasa mana yang terasa seperti rumah?",
   },
@@ -170,6 +192,17 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
     breatheStop: "Está bien, paramos ahí. Sigo aquí.",
     stillHere: "Sigo aquí. ¿Quieres continuar, o descansar por esta noche?",
     notUnderstood: "Perdón, no lo entendí bien. ¿Puedes decirlo una vez más?",
+    crisisStay:
+      "Sigo aquí contigo. Llama ahora a tu número de emergencias local o a alguien de confianza cercano. No tienes que enfrentar esto solo, me quedo en el teléfono.",
+    crisisClosing:
+      "Está bien, paramos aquí. Llama ahora a tu número de emergencias local o a alguien de confianza cercano, y no te quedes solo con esto. Cuídate.",
+    summaryFailed:
+      "Perdón, no pude hacer el resumen ahora, así que nada de esta noche se guardará.",
+    timeClose:
+      "Hemos conversado unos veinte minutos, así que descansemos aquí por esta noche. Gracias por confiarme tu historia. Cuídate.",
+    errorApology:
+      "Perdón, algo salió mal de mi lado. Sigo aquí contigo.",
+    languageSwitched: "Está bien, seguimos en español.",
     languageRetry:
       "Perdón, no lo entendí bien. English, bahasa Indonesia, Español, Hindi. ¿Qué idioma se siente como casa?",
   },
@@ -223,6 +256,17 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
     breatheStop: "Theek hai, hum yahin rukte hain. Main yahin hoon.",
     stillHere: "Main yahin hoon. Kya aap aage badhna chahte hain, ya aaj raat aaram karein?",
     notUnderstood: "Maaf kijiye, samajh nahi aaya. Kya aap ek baar phir keh sakte hain?",
+    crisisStay:
+      "Main yahin aapke saath hoon. Abhi apne sthaniya emergency number ya paas ke kisi bharosemand insaan ko phone kijiye. Aapko iska saamna akele nahi karna hai, main phone par rahoongi.",
+    crisisClosing:
+      "Theek hai, hum yahin rukte hain. Abhi apne sthaniya emergency number ya paas ke kisi bharosemand insaan ko phone kijiye, aur iske saath akele mat rahiye. Apna khayal rakhiye.",
+    summaryFailed:
+      "Maaf kijiye, abhi summary nahi ban paya, isliye aaj raat kuch bhi save nahi hoga.",
+    timeClose:
+      "Hum lagbhag bees minute baat kar chuke hain, isliye aaj raat yahin aaram karte hain. Apni baat par bharosa karne ke liye shukriya. Apna khayal rakhiye.",
+    errorApology:
+      "Maaf kijiye, meri taraf se kuch gadbad ho gayi. Main yahin aapke saath hoon.",
+    languageSwitched: "Theek hai, hum Hindi mein aage badhte hain.",
     languageRetry:
       "Maaf kijiye, samajh nahi aaya. English, bahasa Indonesia, Español, Hindi. Kaunsi bhasha ghar jaisi lagti hai?",
   },
