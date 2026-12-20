@@ -107,12 +107,29 @@ export function verifyPassword(password: string, stored: string): boolean {
   }
 }
 
+function isMemoryRow(value: unknown): value is MemoryRow {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  const langs = new Set(["en", "id", "es", "hi"]);
+  if (typeof row.numberHash !== "string" || !/^[a-f0-9]{64}$/.test(row.numberHash)) return false;
+  if (typeof row.lang !== "string" || !langs.has(row.lang)) return false;
+  if (typeof row.summary !== "string" || row.summary.length > 4000) return false;
+  if (typeof row.mood !== "string" || row.mood.length > 100) return false;
+  if (row.passwordHash !== undefined && (typeof row.passwordHash !== "string" || row.passwordHash.length > 1024)) return false;
+  if (typeof row.updatedAt !== "string" || !Number.isFinite(Date.parse(row.updatedAt))) return false;
+  return true;
+}
+
 function load(): MemoryRow[] {
   if (!existsSync(FILE)) return [];
   try {
     const parsed = JSON.parse(readFileSync(FILE, "utf8")) as unknown;
-    if (!Array.isArray(parsed)) throw new Error("memory file is not a list");
-    return parsed as MemoryRow[];
+    if (!Array.isArray(parsed) || !parsed.every(isMemoryRow)) {
+      throw new Error("memory file has an invalid schema");
+    }
+    // Existing files may predate the restrictive mode used by save().
+    try { chmodSync(FILE, 0o600); } catch { /* fail closed at deployment if permissions cannot be enforced */ }
+    return parsed;
   } catch {
     // A corrupt memory file must never be silently overwritten with
     // an empty list: that would erase every consented memory without
