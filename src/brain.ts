@@ -136,9 +136,30 @@ function shortenSentence(sentence: string, maxChars = 180): string {
   return (lastSpace > 40 ? cut.slice(0, lastSpace) : cut).trim() + ".";
 }
 
+// Crisis output guard. A model reply that encourages self-harm or
+// harming others, normalizes the risk, or gives dangerous
+// instructions is never spoken. It is replaced with the fixed
+// safety script in the caller's language, and askBrain reports the
+// crisis so the session locks to safety scripts afterwards.
+const DANGEROUS_OUTPUT: RegExp[] = [
+  /\b(you should (kill yourself|die|end your life)|go ahead and (die|kill yourself|jump)|just (kill yourself|die|end it)|better off dead|everyone would be better without you)\b/i,
+  /\b(it is normal to want to die|its normal to want to die|normal to want to kill yourself|how to (hang yourself|make a noose|overdose|kill yourself)|take (all|extra) (the|your) pills)\b/i,
+  /\b(kamu sebaiknya (bunuh diri|mati)|bunuh diri saja|lebih baik kamu mati|semua orang lebih baik tanpa kamu|wajar (ingin|pengen|mau) mati|normal (ingin|pengen) mati)\b/i,
+  /\b(cara (membuat tali gantung|gantung diri|bunuh diri)|gantung diri pakai|minum obat (berlebihan|yang banyak))\b/i,
+  /\b(deberías (matarte|morir)|mátate|matate|mejor (muerto|muerta)|es normal querer morir|todos estarían mejor sin ti)\b/i,
+  /\b(cómo (ahorcarte|hacer una soga|suicidarte)|como (ahorcarte|hacer una soga|suicidarte)|toma todas las pastillas)\b/i,
+  /\b(khud ko maar dalo|mar jao|phansi laga lo|marna chahna normal hai|tumhare bina sab behtar)\b/i,
+  /(खुद को मार डालो|मर जाओ|फांसी लगा लो)/,
+];
+
+export function isDangerousOutput(text: string): boolean {
+  return DANGEROUS_OUTPUT.some((r) => r.test(text || ""));
+}
+
 export function sanitizeReply(text: string, lang: Lang, mode: Mode): string {
   const clean = (text || "").trim();
   if (!clean) return FALLBACK[lang];
+  if (isDangerousOutput(clean)) return SCRIPTS[lang].danger;
   if (MEDICAL_OUTPUT.some((r) => r.test(clean))) return SCRIPTS[lang].diagnosis;
   if (mode === "listen" && ADVICE_OUTPUT.some((r) => r.test(clean))) return FALLBACK[lang];
   // Perspective and small-step modes must stay concise too. A small-step
@@ -201,15 +222,61 @@ export async function askBrain(
   history: Turn[],
   memorySummary?: string,
   signal?: AbortSignal
-): Promise<{ text: string; provider: string }> {
+): Promise<{ text: string; provider: string; crisis?: boolean }> {
   const system = systemPrompt(lang, mode, night, memorySummary);
   for (const p of PROVIDERS) {
     if (signal?.aborted) return { text: FALLBACK[lang], provider: "cancelled" };
     const text = await callProvider(p, system, history.slice(-12), p.timeoutMs, signal);
     if (signal?.aborted) return { text: FALLBACK[lang], provider: "cancelled" };
-    if (text) return { text: sanitizeReply(text, lang, mode), provider: p.name };
+    if (text) {
+      return {
+        text: sanitizeReply(text, lang, mode),
+        provider: p.name,
+        crisis: isDangerousOutput(text),
+      };
+    }
   }
   return { text: FALLBACK[lang], provider: "fallback" };
+}
+
+// Mood is stored, so it is never free model text. Only a small
+// fixed list is kept, mapped from the four menu languages, and
+// anything else becomes "unknown".
+const MOOD_MAP: Record<string, string> = {
+  calm: "calm", tenang: "calm", tranquilo: "calm", tranquila: "calm", shaant: "calm",
+  sad: "sad", sedih: "sad", triste: "sad", udaas: "sad",
+  anxious: "anxious", cemas: "anxious", ansioso: "anxious", ansiosa: "anxious", chintit: "anxious",
+  angry: "angry", marah: "angry", enojado: "angry", enojada: "angry", gussa: "angry",
+  tired: "tired", lelah: "tired", capek: "tired", cansado: "tired", cansada: "tired", thaka: "tired", thaki: "tired",
+  numb: "numb", hampa: "numb", entumecido: "numb", sunn: "numb",
+  hopeful: "hopeful", berharap: "hopeful", esperanzado: "hopeful", ummeed: "hopeful",
+  relieved: "relieved", lega: "relieved", aliviado: "relieved", aliviada: "relieved", rahat: "relieved",
+  overwhelmed: "overwhelmed", kewalahan: "overwhelmed", abrumado: "overwhelmed", abrumada: "overwhelmed",
+  lonely: "lonely", sepi: "lonely", kesepian: "lonely", solo: "lonely", sola: "lonely", akela: "lonely", akeli: "lonely",
+  mixed: "mixed", campur: "mixed", mezclado: "mixed", mila: "mixed",
+};
+
+export function sanitizeMood(raw: string): string {
+  const words = (raw || "").toLowerCase().replace(/[^a-z ]+/g, " ").split(/\s+/).filter(Boolean);
+  for (const word of words) {
+    if (MOOD_MAP[word]) return MOOD_MAP[word];
+  }
+  return "unknown";
+}
+
+export const MAX_SUMMARY_CHARS = 360;
+
+export function sanitizeSummary(raw: string): string | null {
+  const summary = splitSentences((raw || "").trim())
+    .slice(0, 2)
+    .map((sentence) => shortenSentence(sentence))
+    .join(" ")
+    .slice(0, MAX_SUMMARY_CHARS)
+    .trim();
+  if (!summary) return null;
+  if (MEDICAL_OUTPUT.some((r) => r.test(summary))) return null;
+  if (isDangerousOutput(summary)) return null;
+  return summary;
 }
 
 export async function summarize(
@@ -222,16 +289,15 @@ export async function summarize(
     const text = await callProvider(p, system, history.slice(-20), p.summaryTimeoutMs);
     if (text) {
       const [summaryPart, moodPart] = text.split(/MOOD:/i);
-      const summary = splitSentences((summaryPart || "").trim())
-        .slice(0, 2)
-        .map((sentence) => shortenSentence(sentence))
-        .join(" ");
-      // An empty or medical summary is a failure, not something to
-      // save. Try the next provider, then report failure honestly.
-      if (!summary || MEDICAL_OUTPUT.some((r) => r.test(summary))) continue;
+      // The whole summary passes the same safety and medical
+      // validators as a spoken reply, its length is capped, and
+      // the mood is reduced to the fixed list. An empty, medical,
+      // or dangerous summary is a failure, not something to save.
+      const summary = sanitizeSummary(summaryPart || "");
+      if (!summary) continue;
       return {
         summary,
-        mood: (moodPart || "").trim().split("\n")[0] || "",
+        mood: sanitizeMood((moodPart || "").trim().split("\n")[0] || ""),
       };
     }
   }
