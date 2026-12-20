@@ -16,7 +16,7 @@ export const OPENING =
 export const SCRIPTS: Record<Lang, Record<string, string>> = {
   en: {
     consent:
-      "Hello, I am Alea from Haven. I am an AI companion for talking things through, not a psychologist, so my job is just to keep you company and listen. Nothing you say is saved unless you allow it. Shall we begin?",
+      "Hello, I am Alea from Haven. I am an AI companion for talking things through, not a psychologist, so my job is just to keep you company and listen. Talk however feels comfortable; nothing you say is saved unless you allow it. Shall we begin?",
     consentRetry: "Sorry, I did not catch that. Shall we begin?",
     consentNo:
       "That is alright. You can call again whenever you feel like talking. Take care.",
@@ -84,7 +84,7 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
   },
   id: {
     consent:
-      "Halo, saya Alea dari Haven. Saya ini AI teman cerita, bukan psikolog, jadi tugas saya menemani dan mendengarkan saja. Ceritamu nggak disimpan kecuali kamu izinkan. Oke kita mulai?",
+      "Halo, saya Alea dari Haven. Saya ini AI teman cerita, bukan psikolog, jadi tugas saya menemani dan mendengarkan saja. Ngobrol saja senyamanmu, ceritamu nggak disimpan kecuali kamu izinkan. Oke kita mulai?",
     consentRetry: "Maaf, tadi kurang jelas. Oke kita mulai?",
     consentNo:
       "Nggak apa-apa. Kamu bisa telepon lagi kapan pun pengen cerita. Jaga diri ya.",
@@ -152,7 +152,7 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
   },
   es: {
     consent:
-      "Hola, soy Alea, de Haven. Soy una compañera de inteligencia artificial para conversar, no una psicóloga, así que mi tarea es solo acompañarte y escucharte. Nada de lo que digas se guarda, a menos que tú lo permitas. ¿Empezamos?",
+      "Hola, soy Alea, de Haven. Soy una compañera de inteligencia artificial para conversar, no una psicóloga, así que mi tarea es solo acompañarte y escucharte. Cuéntame a tu manera, con calma; nada de lo que digas se guarda, a menos que tú lo permitas. ¿Empezamos?",
     consentRetry: "Perdón, no lo entendí bien. ¿Empezamos?",
     consentNo:
       "Está bien. Puedes llamar de nuevo cuando quieras conversar. Cuídate.",
@@ -220,7 +220,7 @@ export const SCRIPTS: Record<Lang, Record<string, string>> = {
   },
   hi: {
     consent:
-      "Namaste, main Haven se Alea hoon. Main baat-cheet ke liye ek AI saathi hoon, manovigyaani nahi, isliye mera kaam sirf aapka saath dena aur sunna hai. Aapki baat tab tak save nahi hoti jab tak aap ijaazat na dein. Kya hum shuru karein?",
+      "Namaste, main Haven se Alea hoon. Main baat-cheet ke liye ek AI saathi hoon, manovigyaani nahi, isliye mera kaam sirf aapka saath dena aur sunna hai. Aaram se, jaise man kare baat kijiye; aapki baat tab tak save nahi hoti jab tak aap ijaazat na dein. Kya hum shuru karein?",
     consentRetry: "Maaf kijiye, samajh nahi aaya. Kya hum shuru karein?",
     consentNo:
       "Koi baat nahi. Jab bhi baat karne ka man ho, aap phir phone kar sakte hain. Apna khayal rakhiye.",
