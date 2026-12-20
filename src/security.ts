@@ -60,3 +60,12 @@ export function verifyRelayToken(secret: string, token: string, now = Date.now()
     return data.sid;
   } catch { return null; }
 }
+
+// Behind chained proxies X-Forwarded-Proto can arrive as
+// "https,http". Twilio signed the original https URL, so only the
+// first value may be used to rebuild it, or every signature fails.
+export function firstForwardedProto(header: string | string[] | undefined): string {
+  const raw = Array.isArray(header) ? header[0] || "" : header || "";
+  const first = raw.split(",")[0].trim().toLowerCase();
+  return first === "http" || first === "https" ? first : "https";
+}
