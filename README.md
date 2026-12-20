@@ -49,8 +49,8 @@ Agent, on Twilio Conversation Relay.
   allowed, but never silently: Haven first warns that anyone
   holding that phone number could open the old story, and asks
   for a separate confirmation. The password is only ever
-  stored as a scrypt hash with a unique salt. Saying "delete"
-  removes the stored memory and clears the current session's
+  stored as a scrypt hash with a unique salt. Saying "delete" in any state, even before choosing a
+  language, removes the stored memory and clears the current session's
   history too, so nothing from before the delete is sent to the
   model afterwards.
 - **End-of-call summary.** Offered, never forced, skipped during
@@ -78,7 +78,9 @@ Agent, on Twilio Conversation Relay.
   script and locks the call to safety scripts, exactly like
   caller-side danger. Danger detection also covers plans, means,
   and timing in all four languages, and reads through messy
-  transcription punctuation and stretched letters.
+  transcription punctuation and stretched letters. A clear
+  statement of not wanting to die is not treated as danger
+  unless a plan or means is also mentioned.
 - **Night mode.** Softer and slower, shorter sentences, fewer
   questions, a silent-companion option, and guided slow breathing
   together, only with permission.
@@ -191,8 +193,11 @@ politeness and negation parsing, negated closing words, language
 switching in every state, the skip-password warning, chained
 proxy headers, dangerous model output, expanded danger detection,
 mood and summary limits, concurrent memory saves, the relay
-idle timeout, relay payload and message-shape limits, and memory
-row validation. No phone and no Twilio credit needed.
+idle timeout, relay payload and message-shape limits, memory
+row validation, delete before language choice, negated danger
+and delete commands, Devanagari closing words, the twenty-minute
+limit outside venting, one-question replies, summary injection
+rejection, consent-required memory saves, and HMAC caller keys. No phone and no Twilio credit needed.
 
 ## License
 
